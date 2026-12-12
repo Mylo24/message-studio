@@ -1,33 +1,34 @@
-MESSAGE STUDIO COMPANION (WINDOWS)
+MESSAGE STUDIO WINDOWS COMPANION
 
-OPEN MESSAGE STUDIO WITHOUT A TERMINAL
-1. Install Python 3 for Windows once from https://www.python.org/downloads/windows/
-   (the Python launcher must be installed).
+INSTALL / OPEN
+1. Install Python 3 for Windows (the Python launcher must be installed).
 2. Extract this companion folder to a normal folder on your PC.
 3. Double-click open_message_studio.vbs.
-4. It quietly installs/updates the required packages, starts the local companion
-   without a console window, and opens Message Studio in an Edge/Chrome app window
-   when available (otherwise it opens the default browser).
-5. Open Discord, sign in, and manually select the destination text channel.
-6. Use Start in Message Studio.
-
-To stop the local companion, use Task Manager to end the pythonw.exe process
-running server.py, or sign out/restart Windows.
+4. The launcher stops an older copy of this same companion, quietly checks its
+   dependencies, starts the updated server without a terminal, verifies the
+   new companion version on port 8765, and opens Message Studio.
+5. Open Discord and leave the destination text channel selected. Use Start in
+   Message Studio. The companion does not navigate to another channel.
 
 IMPORTANT
-- The companion only listens on 127.0.0.1 (your own PC).
-- It only accepts browser requests from https://message-studio-one.vercel.app.
-- Never enter a Discord password or user token. This program does not request them.
-- It sends through the currently selected channel in the Discord desktop app.
-- Discord briefly comes to the foreground while each message is sent.
-- Minimum send interval is 2 seconds; maximum 500 messages per companion run.
-- Use only in channels where you are allowed to post. Avoid unsolicited bulk
-  messages, harassment, or spam; follow Discord's rules and server rules.
-- If the browser blocks local-network access, allow local-network permission for
-  the Message Studio site in browser site settings.
+- The local server listens only on 127.0.0.1:8765.
+- Requests are accepted only from https://message-studio-one.vercel.app.
+- No Discord password, user token, or bot token is requested.
+- Discord may briefly become the foreground window while each message is sent;
+  the previously active app is then restored.
+- Minimum interval: 2 seconds. Maximum: 500 messages per companion session.
+- Use only in channels where you are allowed to post. Do not use for unwanted
+  bulk messages, harassment, or spam; follow Discord and server rules.
+
+UPDATING
+Replace the files in this companion folder with the supplied replacements,
+then double-click open_message_studio.vbs again. The launcher now detects and
+terminates older copies of this exact server.py before starting the new one.
 
 TROUBLESHOOTING
-- If the app window opens but says the companion is unavailable, wait a few
-  seconds and refresh Message Studio.
-- If Discord is not detected, open the Discord desktop client and try again.
-- If the wrong place is clicked, maximize Discord and ensure a text channel is open.
+- The companion writes diagnostic details to companion.log beside server.py.
+- If the launcher says the companion did not start, check companion.log. A
+  different program may already be using local port 8765.
+- If Discord is not detected, open the Discord desktop app and try again.
+- If Discord is minimized, the companion restores it for sending and minimizes
+  it again afterward.

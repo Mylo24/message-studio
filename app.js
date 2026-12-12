@@ -7,15 +7,17 @@
   const STORAGE_VERSION = 2;
   const COMPANION_URL = "http://127.0.0.1:8765";
   const MAX_MESSAGES_PER_RUN = 500;
+  const COMPANION_STATUS_TIMEOUT = 5000;
+  const EXPECTED_COMPANION_VERSION = "2026.12.12.3";
   const fields = [
     "messageInput", "oneMessage", "loops", "lineDelay", "cycleDelay",
     "startNumber", "numberStep", "randomDelay", "randomMin", "randomMax",
     "confirmClear", "showPreview"
   ];
   const defaults = {
-    messageInput: "", oneMessage: false, loops: "1", lineDelay: "1",
+    messageInput: "", oneMessage: false, loops: "1", lineDelay: "2",
     cycleDelay: "5", startNumber: "1", numberStep: "1",
-    randomDelay: false, randomMin: "1", randomMax: "3",
+    randomDelay: false, randomMin: "2", randomMax: "3",
     confirmClear: true, showPreview: true
   };
 
@@ -69,6 +71,9 @@
       if (!element) continue;
       const value = safe[id] ?? defaults[id];
       if (element.type === "checkbox") element.checked = Boolean(value);
+      else if (id === "lineDelay") element.value = String(Math.max(2, Number(value) || 2));
+      else if (id === "randomMin") element.value = String(Math.max(2, Number(value) || 2));
+      else if (id === "randomMax") element.value = String(Math.max(Number($("randomMin").value) || 2, Number(value) || 3));
       else element.value = String(value);
     }
     $("randomFields").hidden = !$("randomDelay").checked;
@@ -126,7 +131,6 @@
   function restoreSettings() {
     applySettings(loadSettings());
     lastEditorValue = $("messageInput").value;
-    setSaveStatus("Saved on this device");
   }
 
   function getMessages() {
@@ -147,7 +151,7 @@
     const messages = renderedMessages();
     $("messageCount").textContent = `${messages.length} message${messages.length === 1 ? "" : "s"}`;
     $("charCount").textContent = `${$("messageInput").value.length} characters`;
-    $("previewCount").textContent = messages.length ? `${messages.length} ready to copy` : "Nothing to preview yet";
+    $("previewCount").textContent = messages.length ? `${messages.length} ready to send` : "Nothing to preview yet";
     const list = $("previewList");
     list.replaceChildren();
 
@@ -300,15 +304,27 @@
     const index = sessionMessage;
     if (sentThisRun >= MAX_MESSAGES_PER_RUN) return stopSession(`Safety limit reached (${MAX_MESSAGES_PER_RUN} messages)`);
     try {
-      const response = await fetch(`${COMPANION_URL}/send`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: messages[index] })
-      });
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      let response;
+      try {
+        response = await fetch(`${COMPANION_URL}/send`, {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: messages[index] }),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
       const result = await response.json().catch(() => ({}));
       if (!response.ok || !result.ok) throw new Error(result.error || `Local companion error (${response.status})`);
     } catch (error) {
-      if (sessionRunning && runId === sessionRunId) stopSession(`Send failed: ${error.message}`);
+      if (sessionRunning && runId === sessionRunId) {
+        const reason = error.name === "AbortError" ? "The companion did not respond within 15 seconds." : error.message;
+        stopSession(/^Send failed:/i.test(reason) ? reason : `Send failed: ${reason}`);
+      }
       return;
     }
     if (!sessionRunning || runId !== sessionRunId) return;
@@ -328,11 +344,40 @@
     sessionMessage = 0;
     const runId = ++sessionRunId;
     updateSessionUI();
-    fetch(`${COMPANION_URL}/health`).then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(() => {
-      if (sessionRunning && runId === sessionRunId) { notify("Connected — sending through Discord desktop"); sessionStep(runId); }
-    }).catch(() => {
-      if (sessionRunning && runId === sessionRunId) stopSession("Local companion not running. Start Message Studio Companion on this PC.");
-    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), COMPANION_STATUS_TIMEOUT);
+    fetch(`${COMPANION_URL}/status`, { cache: "no-store", signal: controller.signal })
+      .then(async response => {
+        const status = await response.json().catch(() => ({}));
+        if (!response.ok || !status.ok) {
+          throw new Error(status.error || `Companion status check failed (${response.status})`);
+        }
+        if (status.version !== EXPECTED_COMPANION_VERSION) {
+          throw new Error(
+            `Outdated Windows companion detected (${status.version || "unknown"}). ` +
+            "Close the old companion and reopen Message Studio with the updated open_message_studio.vbs launcher."
+          );
+        }
+        if (!status.discordDetected) {
+          throw new Error(status.discordError || "Open Discord and the channel you want to use before starting.");
+        }
+        return status;
+      })
+      .then(status => {
+        if (sessionRunning && runId === sessionRunId) {
+          notify(`Connected to Discord · Companion ${status.version || "ready"}`);
+          sessionStep(runId);
+        }
+      })
+      .catch(error => {
+        if (sessionRunning && runId === sessionRunId) {
+          const reason = error.name === "AbortError"
+            ? "The local companion did not respond. Restart it with open_message_studio.vbs."
+            : error.message;
+          stopSession(reason);
+        }
+      })
+      .finally(() => clearTimeout(timeout));
   }
 
   function restartSession() {
@@ -433,12 +478,29 @@
         throw new Error("Invalid settings format");
       }
       const merged = { ...defaults };
+      const numericFields = new Set([
+        "loops", "lineDelay", "cycleDelay", "startNumber", "numberStep", "randomMin", "randomMax"
+      ]);
       for (const id of fields) {
-        if (Object.prototype.hasOwnProperty.call(incoming, id)) {
-          const value = incoming[id];
-          merged[id] = typeof defaults[id] === "boolean" ? Boolean(value) : String(value ?? defaults[id]);
+        if (!Object.prototype.hasOwnProperty.call(incoming, id)) continue;
+        const value = incoming[id];
+        if (typeof defaults[id] === "boolean") {
+          if (typeof value === "boolean") merged[id] = value;
+          else if (value === "true" || value === "false") merged[id] = value === "true";
+          else throw new Error(`Invalid boolean setting: ${id}`);
+        } else if (numericFields.has(id)) {
+          const number = Number(value);
+          if (!Number.isFinite(number)) throw new Error(`Invalid numeric setting: ${id}`);
+          if (id === "loops" && (!Number.isInteger(number) || number < 0)) {
+            throw new Error("Cycle count must be a whole number of 0 or greater.");
+          }
+          const floor = ["lineDelay", "randomMin", "randomMax"].includes(id) ? 2 : 0;
+          merged[id] = String(Math.max(floor, number));
+        } else {
+          merged[id] = String(value ?? defaults[id]);
         }
       }
+      merged.randomMax = String(Math.max(Number(merged.randomMin), Number(merged.randomMax)));
       rememberCurrentEditorState();
       applySettings(merged);
       saveSettings();

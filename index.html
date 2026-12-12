@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#171923">
-  <meta name="description" content="Prepare, organize, and copy Discord messages across your devices.">
+  <meta name="description" content="Prepare and send messages through the Windows desktop companion.">
   <title>Message Studio</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/keyboard.svg" type="image/svg+xml">
@@ -27,7 +27,7 @@
       <div>
         <p class="eyebrow">YOUR MESSAGES, READY WHEN YOU ARE</p>
         <h1>Message Studio</h1>
-        <p class="subhead">Write, organize, and copy messages for Discord from any device.</p>
+        <p class="subhead">Write and organize messages for the Discord channel open on your Windows PC.</p>
       </div>
       <div class="intro-sticker" aria-hidden="true">
         <img src="assets/keyboard.svg" alt="">
@@ -43,7 +43,7 @@
 
     <section class="panel active" id="panel-messages">
       <div class="section-heading">
-        <div><h2>Message editor</h2><p>Each line can be copied as its own message.</p></div>
+        <div><h2>Message editor</h2><p>Each non-empty line is sent as its own message.</p></div>
         <span class="pill" id="messageCount">0 messages</span>
       </div>
       <label class="field-label" for="messageInput">Your messages</label>
@@ -57,12 +57,12 @@
         <button class="button button-secondary" id="dedupeBtn" type="button">Remove duplicates</button>
       </div>
       <div class="toggle-row">
-        <div><strong>Keep all text as one message</strong><small>Copy the entire editor as one message instead of separate lines.</small></div>
+        <div><strong>Keep all text as one message</strong><small>Send the entire editor as one message instead of separate lines.</small></div>
         <label class="switch"><input type="checkbox" id="oneMessage"><span></span></label>
       </div>
       <div class="session-card">
         <div class="session-top">
-          <div><h3>Message session</h3><p>Start a guided sequence that copies each message to your clipboard on a timer. You paste and send it yourself in Discord.</p></div>
+          <div><h3>Message session</h3><p>Start a sequence that sends each message through the Windows companion to the channel already open in Discord.</p></div>
           <span class="session-status stopped" id="sessionStatus">Stopped</span>
         </div>
         <div class="session-progress"><div id="sessionProgress"></div></div>
@@ -82,10 +82,10 @@
     </section>
 
     <section class="panel" id="panel-timing">
-      <div class="section-heading"><div><h2>Timing &amp; loops</h2><p>Plan the pace for a sequence you are copying manually.</p></div></div>
+      <div class="section-heading"><div><h2>Timing &amp; loops</h2><p>Configure the pace for your Discord sending session.</p></div></div>
       <div class="settings-grid">
         <label class="setting"><span>Number of cycles</span><small>Set to 0 for unlimited cycles.</small><input type="number" id="loops" min="0" max="9999" value="1"></label>
-        <label class="setting"><span>Delay between messages (seconds)</span><small>For your own pacing reference.</small><input type="number" id="lineDelay" min="0" max="3600" step="0.5" value="1"></label>
+        <label class="setting"><span>Delay between messages (minimum 2 seconds)</span><small>The companion enforces at least 2 seconds between messages.</small><input type="number" id="lineDelay" min="2" max="3600" step="0.5" value="2"></label>
         <label class="setting"><span>Delay between cycles (seconds)</span><small>Pause after each full set.</small><input type="number" id="cycleDelay" min="0" max="86400" step="1" value="5"></label>
         <label class="setting"><span>Starting number for {n}</span><small>The first number inserted in the preview.</small><input type="number" id="startNumber" value="1"></label>
         <label class="setting"><span>Increase {n} by</span><small>Amount added for each message.</small><input type="number" id="numberStep" value="1"></label>
@@ -95,10 +95,10 @@
         <label class="switch"><input type="checkbox" id="randomDelay"><span></span></label>
       </div>
       <div class="settings-grid" id="randomFields" hidden>
-        <label class="setting"><span>Minimum seconds</span><input type="number" id="randomMin" min="0" step="0.5" value="1"></label>
-        <label class="setting"><span>Maximum seconds</span><input type="number" id="randomMax" min="0" step="0.5" value="3"></label>
+        <label class="setting"><span>Minimum seconds</span><input type="number" id="randomMin" min="2" step="0.5" value="2"></label>
+        <label class="setting"><span>Maximum seconds</span><input type="number" id="randomMax" min="2" step="0.5" value="3"></label>
       </div>
-      <div class="notice">These settings are a pacing reference only. The website does not send messages or automate Discord.</div>
+      <div class="notice">These settings control the delay and loop behavior of your sending session.</div>
     </section>
 
     <section class="panel" id="panel-settings">
@@ -119,7 +119,7 @@
       <p class="fine-print">Settings are stored locally in this browser. Export them to move them to another device. Cloud sync is not enabled in this version.</p>
     </section>
 
-    <footer><span>Message Studio</span><span>Made for preparing messages — not auto-sending them.</span></footer>
+    <footer><span>Message Studio</span><span>Messages are sent through the local Windows companion.</span></footer>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>
