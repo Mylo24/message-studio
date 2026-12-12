@@ -302,12 +302,20 @@
     if (event.altKey) modifiers.push("Alt");
     if (event.shiftKey) modifiers.push("Shift");
     if (event.metaKey) modifiers.push("Meta");
-    let key = event.key;
-    if (["Control", "Alt", "Shift", "Meta"].includes(key)) return null;
-    if (key === " ") key = "Space";
-    else if (key.length === 1) key = key.toUpperCase();
-    modifiers.push(key);
-    return modifiers.join("+");
+
+    // Modifier keys are only part of a shortcut when paired with another key.
+    if (["Control", "Alt", "Shift", "Meta"].includes(event.key)) return null;
+
+    const aliases = {
+      " ": "Space", Spacebar: "Space", Esc: "Escape",
+      Left: "ArrowLeft", Right: "ArrowRight",
+      Up: "ArrowUp", Down: "ArrowDown", Del: "Delete"
+    };
+    let key = aliases[event.key] || event.key;
+    if (key.length === 1) key = key.toUpperCase();
+    if (!key) return null;
+
+    return [...modifiers, key].join("+");
   }
 
   function updateHotkeyLabels() {
@@ -321,6 +329,7 @@
   function finishRecording(cancelled = false) {
     if (!recordingHotkey) return;
     recordingHotkey.classList.remove("recording");
+    recordingHotkey.setAttribute("aria-pressed", "false");
     recordingHotkey.textContent = "Set key";
     recordingHotkey = null;
     if (cancelled) notify("Shortcut recording cancelled");
@@ -332,20 +341,35 @@
   }
 
   function handleKeydown(event) {
+    if (event.isComposing) return;
+
+    // Recording takes priority over every other page interaction, including
+    // focused buttons and text fields. This prevents captured keys being typed
+    // into the editor or triggering browser/page controls.
     if (recordingHotkey) {
       event.preventDefault();
-      event.stopImmediatePropagation();
+      event.stopPropagation();
+      if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
+      if (event.repeat) return;
       if (event.key === "Escape") return finishRecording(true);
+
       const value = normalizeKeyEvent(event);
       if (!value) return;
+
       const id = recordingHotkey.dataset.hotkey;
       const conflict = ["startHotkey", "stopHotkey", "nextHotkey", "copyHotkey"]
         .find(other => other !== id && $(other).value.toLowerCase() === value.toLowerCase());
+      if (conflict) {
+        finishRecording();
+        notify(`That shortcut is already assigned to ${conflict.replace("Hotkey", "")}. Choose another key.`);
+        return;
+      }
+
       $(id).value = value;
       finishRecording();
       updateHotkeyLabels();
       saveSettings();
-      notify(conflict ? `Shortcut saved (also assigned to ${conflict.replace("Hotkey", "")})` : `Shortcut set to ${value}`);
+      notify(`Shortcut saved: ${value}`);
       return;
     }
 
@@ -536,12 +560,14 @@
         if (recordingHotkey) finishRecording(true);
         recordingHotkey = button;
         button.classList.add("recording");
-        button.textContent = "Press a key…";
-        notify("Press the shortcut you want. Escape cancels.");
+        button.setAttribute("aria-pressed", "true");
+        button.textContent = "Waiting for key…";
+        notify("Press a key or key combination. Escape cancels.");
       });
     });
 
-    window.addEventListener("keydown", handleKeydown, true);
+    // Capture at document level so recording wins over normal page input.
+    document.addEventListener("keydown", handleKeydown, true);
     window.addEventListener("blur", () => finishRecording(true));
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") saveSettings(false);
