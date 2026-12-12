@@ -21,3 +21,8 @@ to post; do not use it for unsolicited bulk messages, harassment, or spam.
 
 If the app window opens before the companion is ready, wait a few seconds and
 refresh. If local-network access is blocked, allow it for the Message Studio site.
+
+
+### Configurable global shortcuts
+
+The companion now registers the Start, Stop, Next, and Copy shortcuts configured in Message Studio. Changes are synchronized automatically while the page is open. Restart the companion once after updating `server.py`.

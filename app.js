@@ -93,6 +93,7 @@
       localStorage.setItem(STORAGE_KEY, serialized);
       localStorage.setItem(MESSAGE_KEY, settings.messageInput || "");
       setSaveStatus("Saved on this device");
+      syncCompanionHotkeys(true);
       return true;
     } catch (error) {
       setSaveStatus("Not saved — browser storage unavailable", true);
@@ -339,17 +340,45 @@
     notify("Session restarted from the first message");
   }
 
-  // The Windows companion listens for global F8/F9 hotkeys. The page polls
-  // this local endpoint so shortcuts also work while another app is focused.
+  // Synchronize the user's configured shortcuts with the Windows companion.
+  // The companion registers them globally, so they work while Discord is focused.
   let companionEventPoll = null;
+  let lastHotkeySync = 0;
+  async function syncCompanionHotkeys(force = false) {
+    const now = Date.now();
+    if (!force && now - lastHotkeySync < 1800) return;
+    lastHotkeySync = now;
+    try {
+      const response = await fetch(`${COMPANION_URL}/hotkeys`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          start: $("startHotkey").value,
+          stop: $("stopHotkey").value,
+          next: $("nextHotkey").value,
+          copy: $("copyHotkey").value
+        })
+      });
+      if (!response.ok) {
+        const result = await response.json().catch(() => ({}));
+        throw new Error(result.error || `Hotkey sync failed (${response.status})`);
+      }
+    } catch (_) {
+      // Companion may not be running yet. Polling retries the sync automatically.
+    }
+  }
+
   async function pollCompanionEvents() {
+    syncCompanionHotkeys();
     try {
       const response = await fetch(`${COMPANION_URL}/events`, { cache: "no-store" });
       if (!response.ok) return;
       const data = await response.json();
       for (const event of (Array.isArray(data.events) ? data.events : [])) {
         if (event === "start") startSession();
-        else if (event === "stop") stopSession("Stopped with F9");
+        else if (event === "stop") stopSession("Stopped with configured shortcut");
+        else if (event === "next") copyNext();
+        else if (event === "copy") copyAll();
       }
     } catch (_) { /* Companion may not be running yet. */ }
   }

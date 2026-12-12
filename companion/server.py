@@ -2,6 +2,7 @@
 No Discord token, password, or API credentials are used.
 """
 import json
+import re
 import threading
 import time
 from collections import deque
@@ -26,8 +27,67 @@ lock = threading.Lock()
 event_lock = threading.Lock()
 pending_events = deque(maxlen=20)
 
+def queue_hotkey_event(event_name):
+    with event_lock:
+        pending_events.append(event_name)
+
+
 class CompanionError(Exception):
     pass
+
+HOTKEY_ACTIONS = {"start": "start", "stop": "stop", "next": "next", "copy": "copy"}
+DEFAULT_HOTKEYS = {"start": "F8", "stop": "F9", "next": "Alt+Shift+N", "copy": "Alt+Shift+C"}
+hotkey_handles = []
+current_hotkeys = dict(DEFAULT_HOTKEYS)
+
+class CompanionError(Exception):
+    pass
+
+def normalize_companion_hotkey(value):
+    if not isinstance(value, str) or not value.strip() or len(value) > 64:
+        raise CompanionError("Shortcut is empty or invalid.")
+    aliases = {"arrowup": "up", "arrowdown": "down", "arrowleft": "left",
+               "arrowright": "right", "escape": "esc", "space": "space",
+               "pageup": "page up", "pagedown": "page down", "delete": "delete",
+               "meta": "windows", "win": "windows"}
+    parts = [p.strip() for p in value.split("+")]
+    if not parts or any(not p for p in parts):
+        raise CompanionError("Shortcut format is invalid.")
+    normalized = []
+    for part in parts:
+        low = part.lower()
+        low = aliases.get(low, low)
+        if low not in {"ctrl", "control", "alt", "shift", "windows", "esc", "space", "enter",
+                       "tab", "backspace", "delete", "insert", "home", "end", "page up", "page down",
+                       "up", "down", "left", "right"} and not re.fullmatch(r"f(?:[1-9]|1[0-9]|2[0-4])|[a-z0-9]|[-=\[\];',./`\\]", low):
+            raise CompanionError(f"Unsupported shortcut key: {part}")
+        normalized.append(low)
+    modifiers = [p for p in normalized if p in ("ctrl", "control", "alt", "shift", "windows")]
+    keys = [p for p in normalized if p not in ("ctrl", "control", "alt", "shift", "windows")]
+    if len(keys) != 1 or len(set(normalized)) != len(normalized):
+        raise CompanionError("Use one non-modifier key, optionally combined with Ctrl, Alt, Shift, or Meta.")
+    return "+".join([*modifiers, *keys])
+
+def register_global_hotkeys(config=None):
+    global hotkey_handles, current_hotkeys
+    config = config or DEFAULT_HOTKEYS
+    normalized = {name: normalize_companion_hotkey(config.get(name, DEFAULT_HOTKEYS[name])) for name in HOTKEY_ACTIONS}
+    if len({v.lower() for v in normalized.values()}) != len(normalized):
+        raise CompanionError("Each action must have a different shortcut.")
+    keyboard.unhook_all_hotkeys()
+    hotkey_handles = []
+    try:
+        for action, shortcut in normalized.items():
+            handle = keyboard.add_hotkey(shortcut, lambda a=action: queue_hotkey_event(a),
+                                         suppress=False, trigger_on_release=False)
+            hotkey_handles.append(handle)
+    except Exception as exc:
+        keyboard.unhook_all_hotkeys()
+        hotkey_handles = []
+        raise CompanionError(f"Could not register configured shortcuts: {exc}") from exc
+    current_hotkeys = normalized
+    return normalized
+
 
 def find_discord_window():
     matches = []
@@ -157,11 +217,25 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(503, {"ok": False, "error": str(exc)})
 
     def do_POST(self):
-        if self.path != "/send":
-            return self._json(404, {"ok": False, "error": "Not found"})
         origin = self.headers.get("Origin", "")
         if origin not in ALLOWED_ORIGINS:
             return self._json(403, {"ok": False, "error": "This website origin is not authorized."})
+        if self.path == "/hotkeys":
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+                if length < 1 or length > 4096:
+                    raise CompanionError("Hotkey settings are missing or too large.")
+                payload = json.loads(self.rfile.read(length).decode("utf-8"))
+                if not isinstance(payload, dict):
+                    raise CompanionError("Hotkey settings are invalid.")
+                registered = register_global_hotkeys(payload)
+                return self._json(200, {"ok": True, "hotkeys": registered})
+            except CompanionError as exc:
+                return self._json(400, {"ok": False, "error": str(exc)})
+            except Exception as exc:
+                return self._json(500, {"ok": False, "error": f"Hotkey registration failed: {exc}"})
+        if self.path != "/send":
+            return self._json(404, {"ok": False, "error": "Not found"})
         try:
             length = int(self.headers.get("Content-Length", "0"))
             if length < 1 or length > 10000:
