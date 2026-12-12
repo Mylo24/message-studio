@@ -1,49 +1,580 @@
-const $ = id => document.getElementById(id);
-const fields = ["messageInput","oneMessage","loops","lineDelay","cycleDelay","startNumber","numberStep","randomDelay","randomMin","randomMax","confirmClear","showPreview","startHotkey","stopHotkey","nextHotkey","copyHotkey"];
-const defaults = {messageInput:"",oneMessage:false,loops:"1",lineDelay:"1",cycleDelay:"5",startNumber:"1",numberStep:"1",randomDelay:false,randomMin:"1",randomMax:"3",confirmClear:true,showPreview:true,startHotkey:"F6",stopHotkey:"F7",nextHotkey:"Alt+Shift+N",copyHotkey:"Alt+Shift+C"};
-let nextIndex=0, toastTimer, sessionTimer=null, countdownTimer=null, sessionRunning=false, sessionCycle=0, sessionMessage=0, nextAt=0, recordingHotkey=null;
-function readSettings(){const data={};fields.forEach(id=>{const el=$(id);if(el)data[id]=el.type==="checkbox"?el.checked:el.value});return data}
-function applySettings(data){fields.forEach(id=>{const el=$(id);if(!el)return;const v=data[id]??defaults[id];if(el.type==="checkbox")el.checked=!!v;else el.value=v});$("randomFields").hidden=!$("randomDelay").checked;updateHotkeyLabels();render()}
-const DRAFT_DB="messageStudioStorage";
-function openDraftDB(){return new Promise((resolve,reject)=>{if(!("indexedDB" in window)){reject(new Error("IndexedDB unavailable"));return}const request=indexedDB.open(DRAFT_DB,1);request.onupgradeneeded=()=>{if(!request.result.objectStoreNames.contains("drafts"))request.result.createObjectStore("drafts")};request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error||new Error("Could not open saved drafts"))})}
-async function storeDraft(value){const db=await openDraftDB();await new Promise((resolve,reject)=>{const tx=db.transaction("drafts","readwrite");tx.objectStore("drafts").put(value,"messages");tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error("Could not save draft"));tx.onabort=()=>reject(tx.error||new Error("Draft save was interrupted"))});db.close()}
-async function readDraft(){try{const db=await openDraftDB();const value=await new Promise((resolve,reject)=>{const tx=db.transaction("drafts","readonly");const request=tx.objectStore("drafts").get("messages");request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error)});db.close();return typeof value==="string"?value:null}catch(error){return null}}
-function save(){try{const settings=readSettings();localStorage.setItem("messageStudioSettings",JSON.stringify(settings));localStorage.setItem("messageStudioMessages",settings.messageInput??"");storeDraft(settings.messageInput??"").catch(()=>{});return true}catch(error){notify("Could not save your messages in this browser. Check its storage settings.");return false}}
-function loadSavedSettings(){try{const raw=localStorage.getItem("messageStudioSettings");const saved=raw?JSON.parse(raw):{};const settings=saved&&typeof saved==="object"?{...defaults,...saved}:{...defaults};const savedMessages=localStorage.getItem("messageStudioMessages");if(savedMessages!==null)settings.messageInput=savedMessages;return settings}catch(error){return {...defaults}}}
-async function restoreAndApplySettings(){const settings=loadSavedSettings();const indexedDraft=await readDraft();if(indexedDraft!==null)settings.messageInput=indexedDraft;applySettings(settings);try{if(navigator.storage?.persist)await navigator.storage.persist()}catch(error){}}
-function notify(message){const t=$("toast");t.textContent=message;t.classList.add("show");clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.classList.remove("show"),2200)}
-function getMessages(){const raw=$("messageInput").value;if($("oneMessage").checked)return raw.trim()?[raw]:[];return raw.split(/\r?\n/).map(x=>x.trim()).filter(Boolean)}
-function renderedMessages(){const start=Number($("startNumber").value)||0,step=Number($("numberStep").value)||0;return getMessages().map((m,i)=>m.replaceAll("{n}",String(start+i*step)))}
-function render(){const messages=renderedMessages();$("messageCount").textContent=`${messages.length} message${messages.length===1?"":"s"}`;$("charCount").textContent=`${$("messageInput").value.length} characters`;$("previewCount").textContent=messages.length?`${messages.length} ready to copy`:"Nothing to preview yet";const list=$("previewList");list.innerHTML="";if(!messages.length){list.innerHTML='<div class="empty-state">Your message previews will appear here.</div>';updateSessionUI();return}messages.forEach((message,i)=>{const row=document.createElement("div");row.className="preview-item";const content=document.createElement("div");content.className="preview-text";content.textContent=message;row.append(content);if($("showPreview").checked){const btn=document.createElement("button");btn.className="copy-one";btn.textContent="Copy";btn.addEventListener("click",()=>copyText(message,`Message ${i+1} copied`));row.append(btn)}list.append(row)});updateSessionUI()}
-async function copyText(text,success){try{await navigator.clipboard.writeText(text);notify(success);return true}catch(e){const area=document.createElement("textarea");area.value=text;area.style.position="fixed";area.style.opacity="0";document.body.append(area);area.select();const ok=document.execCommand("copy");area.remove();notify(ok?success:"Copy was blocked by your browser");return ok}}
-function copyAll(){const msgs=renderedMessages();if(!msgs.length)return notify("Add a message first");copyText(msgs.join("\n"),"All messages copied")}
-function copyNext(){const msgs=renderedMessages();if(!msgs.length)return notify("Add a message first");if(nextIndex>=msgs.length)nextIndex=0;copyText(msgs[nextIndex],`Copied message ${nextIndex+1} of ${msgs.length}`);nextIndex++}
-function updateSessionUI(){const messages=renderedMessages();$("sessionStatus").textContent=sessionRunning?"Running":"Stopped";$("sessionStatus").className=`session-status ${sessionRunning?"running":"stopped"}`;$("startBtn").disabled=sessionRunning;$("stopBtn").disabled=!sessionRunning;const total=messages.length;const pct=total?Math.min(100,(sessionMessage/total)*100):0;$("sessionProgress").style.width=`${pct}%`;$("sessionPosition").textContent=sessionRunning?`Cycle ${sessionCycle+1} · Message ${Math.min(sessionMessage+1,total)} of ${total}`:"Ready to start";$("sessionCountdown").textContent=sessionRunning?"Next copy scheduled":"—"}
-function stopSession(message="Session stopped"){sessionRunning=false;clearTimeout(sessionTimer);clearInterval(countdownTimer);sessionTimer=countdownTimer=null;updateSessionUI();if(message)notify(message)}
-function getDelay(){let delay=Math.max(0,Number($("lineDelay").value)||0);if($("randomDelay").checked){let min=Math.max(0,Number($("randomMin").value)||0),max=Math.max(min,Number($("randomMax").value)||min);delay=min+Math.random()*(max-min)}return delay*1000}
-async function sessionStep(){if(!sessionRunning)return;const messages=renderedMessages();if(!messages.length){stopSession("Add messages before starting");return}const limit=Math.max(0,Number($("loops").value)||0);if(sessionMessage>=messages.length){sessionCycle++;sessionMessage=0;if(limit>0&&sessionCycle>=limit){stopSession("Session completed");return}const pause=Math.max(0,Number($("cycleDelay").value)||0)*1000;await waitForNext(pause);return}
-const text=messages[sessionMessage];const ok=await copyText(text,`Copied ${sessionMessage+1} of ${messages.length} — paste it into Discord`);if(!sessionRunning)return;if(!ok){stopSession("Clipboard copy failed; session stopped");return}sessionMessage++;updateSessionUI();const delay=getDelay();await waitForNext(delay)}
-function waitForNext(ms){return new Promise(resolve=>{if(!sessionRunning){resolve();return}clearTimeout(sessionTimer);clearInterval(countdownTimer);nextAt=Date.now()+ms;const update=()=>{if(!sessionRunning){clearInterval(countdownTimer);resolve();return}const left=Math.max(0,nextAt-Date.now());$("sessionCountdown").textContent=`Next copy in ${(left/1000).toFixed(1)}s`;if(left<=0){clearInterval(countdownTimer);resolve()}};update();countdownTimer=setInterval(update,100);sessionTimer=setTimeout(()=>{clearInterval(countdownTimer);if(sessionRunning)sessionStep();resolve()},ms)})}
-function startSession(){if(sessionRunning)return;if(!renderedMessages().length)return notify("Add messages before starting");sessionRunning=true;sessionCycle=0;sessionMessage=0;updateSessionUI();notify("Session started — messages will be copied for you to paste");sessionStep()}
-function updateHotkeyLabels(){["start","stop","next","copy"].forEach(k=>{const id=k+"Hotkey";const el=$(id+"Label");if(el)el.textContent=$(id).value||"Not set"})}
-function normalizeKeyEvent(e){const parts=[];if(e.ctrlKey)parts.push("Ctrl");if(e.altKey)parts.push("Alt");if(e.shiftKey)parts.push("Shift");if(e.metaKey)parts.push("Meta");let key=e.key;if(["Control","Alt","Shift","Meta"].includes(key))return null;if(key===" ")key="Space";else if(key.length===1)key=key.toUpperCase();parts.push(key);return parts.join("+")}
-document.querySelectorAll(".tab").forEach(tab=>tab.addEventListener("click",()=>{document.querySelectorAll(".tab").forEach(x=>x.classList.toggle("active",x===tab));document.querySelectorAll(".panel").forEach(x=>x.classList.toggle("active",x.id===`panel-${tab.dataset.tab}`))}));
-function handleSettingChange(id){if(id==="randomDelay")$("randomFields").hidden=!$("randomDelay").checked;if(sessionRunning&&["messageInput","oneMessage"].includes(id))stopSession("Messages changed — session stopped");nextIndex=0;render();save()}
-fields.forEach(id=>{const el=$(id);if(!el)return;el.addEventListener("input",()=>handleSettingChange(id));el.addEventListener("change",()=>handleSettingChange(id))});
-// Keep a separate, immediate draft copy so message text survives app restarts.
-$("messageInput").addEventListener("input",()=>{try{const draft=$("messageInput").value;localStorage.setItem("messageStudioMessages",draft);storeDraft(draft).catch(()=>notify("Your browser blocked saving this draft"))}catch(error){notify("Could not save message draft in this browser")}});
-$("copyAllBtn").addEventListener("click",copyAll);$("copyNextBtn").addEventListener("click",copyNext);$("startBtn").addEventListener("click",startSession);$("stopBtn").addEventListener("click",()=>stopSession());
-$("clearBtn").addEventListener("click",()=>{if($("confirmClear").checked&&!confirm("Clear all messages from the editor?"))return;stopSession("");$("messageInput").value="";nextIndex=0;render();save();notify("Editor cleared")});
-$("exportBtn").addEventListener("click",()=>{const blob=new Blob([JSON.stringify(readSettings(),null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="message-studio-settings.json";a.click();URL.revokeObjectURL(url);notify("Settings exported")});
-$("importFile").addEventListener("change",async e=>{const file=e.target.files[0];if(!file)return;try{const data=JSON.parse(await file.text());applySettings({...defaults,...data});save();notify("Settings imported")}catch{notify("That settings file could not be read")}e.target.value=""});
-$("resetBtn").addEventListener("click",()=>{if(!confirm("Reset all settings to their defaults?"))return;stopSession("");applySettings(defaults);save();nextIndex=0;notify("Settings reset")});
-document.querySelectorAll(".record-hotkey").forEach(button=>button.addEventListener("click",()=>{if(recordingHotkey){recordingHotkey.classList.remove("recording");recordingHotkey.textContent="Set key"}recordingHotkey=button;button.classList.add("recording");button.textContent="Press a key…";notify("Press the shortcut you want. Escape cancels.")}));
-document.addEventListener("keydown",e=>{if(recordingHotkey){e.preventDefault();e.stopPropagation();if(e.key==="Escape"){recordingHotkey.classList.remove("recording");recordingHotkey.textContent="Set key";recordingHotkey=null;return}const value=normalizeKeyEvent(e);if(!value)return;const id=recordingHotkey.dataset.hotkey;$(id).value=value;recordingHotkey.classList.remove("recording");recordingHotkey.textContent="Set key";recordingHotkey=null;updateHotkeyLabels();save();notify(`Shortcut set to ${value}`);return}if(e.repeat)return;const key=normalizeKeyEvent(e);if(!key)return;const match=(id)=>$(id).value&&key.toLowerCase()===$(id).value.toLowerCase();if(match("startHotkey")){e.preventDefault();startSession()}else if(match("stopHotkey")){e.preventDefault();stopSession()}else if(match("nextHotkey")){e.preventDefault();copyNext()}else if(match("copyHotkey")){e.preventDefault();copyAll()}});
-let deferredPrompt=null;window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;$("installBtn").hidden=false});$("installBtn").addEventListener("click",async()=>{if(!deferredPrompt)return;deferredPrompt.prompt();await deferredPrompt.userChoice;deferredPrompt=null;$("installBtn").hidden=true});
-// Restore the last saved setup every time the site or installed app opens.
-restoreAndApplySettings();
-// Save immediately when the page is backgrounded or closed, as an extra safeguard.
-window.addEventListener("pagehide",save);
-document.addEventListener("visibilitychange",()=>{if(document.visibilityState==="hidden")save()});
-// Ask the browser to check for a newer service worker when the app is opened.
-if("serviceWorker" in navigator&&location.protocol!=="file:"){navigator.serviceWorker.register("./sw.js",{updateViaCache:"none"}).then(reg=>reg.update()).catch(()=>{});}
+(() => {
+  "use strict";
+
+  const $ = id => document.getElementById(id);
+  const STORAGE_KEY = "messageStudioSettings";
+  const MESSAGE_KEY = "messageStudioMessages";
+  const STORAGE_VERSION = 2;
+  const fields = [
+    "messageInput", "oneMessage", "loops", "lineDelay", "cycleDelay",
+    "startNumber", "numberStep", "randomDelay", "randomMin", "randomMax",
+    "confirmClear", "showPreview", "startHotkey", "stopHotkey",
+    "nextHotkey", "copyHotkey"
+  ];
+  const defaults = {
+    messageInput: "", oneMessage: false, loops: "1", lineDelay: "1",
+    cycleDelay: "5", startNumber: "1", numberStep: "1",
+    randomDelay: false, randomMin: "1", randomMax: "3",
+    confirmClear: true, showPreview: true,
+    startHotkey: "F6", stopHotkey: "F7",
+    nextHotkey: "Alt+Shift+N", copyHotkey: "Alt+Shift+C"
+  };
+
+  let nextIndex = 0;
+  let toastTimer = null;
+  let sessionTimer = null;
+  let countdownTimer = null;
+  let sessionRunning = false;
+  let sessionCycle = 0;
+  let sessionMessage = 0;
+  let nextAt = 0;
+  let recordingHotkey = null;
+  let undoStack = [];
+  let redoStack = [];
+  let lastEditorValue = "";
+  let saveTimer = null;
+
+  function notify(message) {
+    const toast = $("toast");
+    if (!toast) return;
+    toast.textContent = message;
+    toast.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toast.classList.remove("show"), 2600);
+  }
+
+  function setSaveStatus(message, failed = false) {
+    const status = $("saveStatus");
+    if (!status) return;
+    status.textContent = message;
+    status.classList.toggle("save-error", failed);
+    status.classList.toggle("save-ok", !failed);
+  }
+
+  function readSettings() {
+    const result = {};
+    for (const id of fields) {
+      const element = $(id);
+      if (!element) continue;
+      result[id] = element.type === "checkbox" ? element.checked : element.value;
+    }
+    return result;
+  }
+
+  function applySettings(data) {
+    const safe = data && typeof data === "object" ? data : {};
+    for (const id of fields) {
+      const element = $(id);
+      if (!element) continue;
+      const value = safe[id] ?? defaults[id];
+      if (element.type === "checkbox") element.checked = Boolean(value);
+      else element.value = String(value);
+    }
+    $("randomFields").hidden = !$("randomDelay").checked;
+    updateHotkeyLabels();
+    render();
+  }
+
+  // Synchronous localStorage writes make each keystroke durable before the
+  // browser closes or the installed app is dismissed.
+  function saveSettings(showError = true) {
+    try {
+      const settings = readSettings();
+      const serialized = JSON.stringify({
+        version: STORAGE_VERSION,
+        savedAt: new Date().toISOString(),
+        settings
+      });
+      localStorage.setItem(STORAGE_KEY, serialized);
+      localStorage.setItem(MESSAGE_KEY, settings.messageInput || "");
+      setSaveStatus("Saved on this device");
+      return true;
+    } catch (error) {
+      setSaveStatus("Not saved — browser storage unavailable", true);
+      if (showError) notify("Couldn't save. Check that browser storage is enabled and not full.");
+      return false;
+    }
+  }
+
+  function loadSettings() {
+    let settings = { ...defaults };
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        const stored = parsed && parsed.settings ? parsed.settings : parsed;
+        if (stored && typeof stored === "object") settings = { ...settings, ...stored };
+      }
+      // The dedicated message key is the authoritative draft when present.
+      const draft = localStorage.getItem(MESSAGE_KEY);
+      if (draft !== null) settings.messageInput = draft;
+    } catch (error) {
+      setSaveStatus("Saved data couldn't be read", true);
+    }
+    return settings;
+  }
+
+  function restoreSettings() {
+    applySettings(loadSettings());
+    lastEditorValue = $("messageInput").value;
+    setSaveStatus("Saved on this device");
+  }
+
+  function getMessages() {
+    const raw = $("messageInput").value;
+    if ($("oneMessage").checked) return raw.trim() ? [raw] : [];
+    return raw.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  }
+
+  function renderedMessages() {
+    const start = Number($("startNumber").value) || 0;
+    const step = Number($("numberStep").value) || 0;
+    return getMessages().map((message, index) =>
+      message.replace(/\{n\}/g, String(start + index * step))
+    );
+  }
+
+  function render() {
+    const messages = renderedMessages();
+    $("messageCount").textContent = `${messages.length} message${messages.length === 1 ? "" : "s"}`;
+    $("charCount").textContent = `${$("messageInput").value.length} characters`;
+    $("previewCount").textContent = messages.length ? `${messages.length} ready to copy` : "Nothing to preview yet";
+    const list = $("previewList");
+    list.replaceChildren();
+
+    if (!messages.length) {
+      const empty = document.createElement("div");
+      empty.className = "empty-state";
+      empty.textContent = "Your message previews will appear here.";
+      list.append(empty);
+    } else {
+      messages.forEach((message, index) => {
+        const row = document.createElement("div");
+        row.className = "preview-item";
+        const content = document.createElement("div");
+        content.className = "preview-text";
+        content.textContent = message;
+        row.append(content);
+        if ($("showPreview").checked) {
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "copy-one";
+          button.textContent = "Copy";
+          button.addEventListener("click", () => copyText(message, `Message ${index + 1} copied`));
+          row.append(button);
+        }
+        list.append(row);
+      });
+    }
+    updateSessionUI();
+  }
+
+  async function copyText(text, successMessage) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        throw new Error("Clipboard API unavailable");
+      }
+      notify(successMessage);
+      return true;
+    } catch (error) {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.left = "-9999px";
+      document.body.append(area);
+      area.select();
+      let copied = false;
+      try { copied = document.execCommand("copy"); } catch (_) {}
+      area.remove();
+      notify(copied ? successMessage : "Clipboard access was blocked by your browser");
+      return copied;
+    }
+  }
+
+  function copyAll() {
+    const messages = renderedMessages();
+    if (!messages.length) return notify("Add a message first");
+    copyText(messages.join("\n"), "All messages copied");
+  }
+
+  function copyNext() {
+    const messages = renderedMessages();
+    if (!messages.length) return notify("Add a message first");
+    if (nextIndex >= messages.length) nextIndex = 0;
+    const index = nextIndex++;
+    copyText(messages[index], `Copied message ${index + 1} of ${messages.length}`);
+  }
+
+  function updateSessionUI() {
+    const messages = renderedMessages();
+    $("sessionStatus").textContent = sessionRunning ? "Running" : "Stopped";
+    $("sessionStatus").className = `session-status ${sessionRunning ? "running" : "stopped"}`;
+    $("startBtn").disabled = sessionRunning;
+    $("stopBtn").disabled = !sessionRunning;
+    $("sessionProgress").style.width = `${messages.length ? Math.min(100, sessionMessage / messages.length * 100) : 0}%`;
+    $("sessionPosition").textContent = sessionRunning
+      ? `Cycle ${sessionCycle + 1} · Message ${Math.min(sessionMessage + 1, messages.length)} of ${messages.length}`
+      : "Ready to start";
+    if (!sessionRunning) $("sessionCountdown").textContent = "—";
+  }
+
+  function stopSession(message = "Session stopped") {
+    sessionRunning = false;
+    clearTimeout(sessionTimer);
+    clearInterval(countdownTimer);
+    sessionTimer = countdownTimer = null;
+    updateSessionUI();
+    if (message) notify(message);
+  }
+
+  function getDelay() {
+    let seconds = Math.max(0, Number($("lineDelay").value) || 0);
+    if ($("randomDelay").checked) {
+      const min = Math.max(0, Number($("randomMin").value) || 0);
+      const max = Math.max(min, Number($("randomMax").value) || min);
+      seconds = min + Math.random() * (max - min);
+    }
+    return seconds * 1000;
+  }
+
+  function waitForNext(milliseconds) {
+    return new Promise(resolve => {
+      if (!sessionRunning) return resolve();
+      clearTimeout(sessionTimer);
+      clearInterval(countdownTimer);
+      nextAt = Date.now() + milliseconds;
+      const finish = () => {
+        clearInterval(countdownTimer);
+        sessionTimer = countdownTimer = null;
+        resolve();
+      };
+      const update = () => {
+        if (!sessionRunning) return finish();
+        const left = Math.max(0, nextAt - Date.now());
+        $("sessionCountdown").textContent = `Next copy in ${(left / 1000).toFixed(1)}s`;
+      };
+      update();
+      countdownTimer = setInterval(update, 100);
+      sessionTimer = setTimeout(finish, milliseconds);
+    });
+  }
+
+  async function sessionStep() {
+    if (!sessionRunning) return;
+    const messages = renderedMessages();
+    if (!messages.length) return stopSession("Add messages before starting");
+    if (sessionMessage >= messages.length) {
+      sessionCycle++;
+      sessionMessage = 0;
+      const limit = Math.max(0, Number($("loops").value) || 0);
+      if (limit > 0 && sessionCycle >= limit) return stopSession("Session completed");
+      await waitForNext(Math.max(0, Number($("cycleDelay").value) || 0) * 1000);
+      if (sessionRunning) sessionStep();
+      return;
+    }
+    const index = sessionMessage;
+    const copied = await copyText(messages[index], `Copied ${index + 1} of ${messages.length} — paste it yourself`);
+    if (!sessionRunning) return;
+    if (!copied) return stopSession("Clipboard copy failed; session stopped");
+    sessionMessage++;
+    updateSessionUI();
+    await waitForNext(getDelay());
+    if (sessionRunning) sessionStep();
+  }
+
+  function startSession() {
+    if (sessionRunning) return;
+    if (!renderedMessages().length) return notify("Add messages before starting");
+    sessionRunning = true;
+    sessionCycle = 0;
+    sessionMessage = 0;
+    updateSessionUI();
+    notify("Session started — messages are copied for you to paste");
+    sessionStep();
+  }
+
+  function normalizeKeyEvent(event) {
+    const modifiers = [];
+    if (event.ctrlKey) modifiers.push("Ctrl");
+    if (event.altKey) modifiers.push("Alt");
+    if (event.shiftKey) modifiers.push("Shift");
+    if (event.metaKey) modifiers.push("Meta");
+    let key = event.key;
+    if (["Control", "Alt", "Shift", "Meta"].includes(key)) return null;
+    if (key === " ") key = "Space";
+    else if (key.length === 1) key = key.toUpperCase();
+    modifiers.push(key);
+    return modifiers.join("+");
+  }
+
+  function updateHotkeyLabels() {
+    for (const key of ["start", "stop", "next", "copy"]) {
+      const id = `${key}Hotkey`;
+      const label = $(`${id}Label`);
+      if (label) label.textContent = $(id).value || "Not set";
+    }
+  }
+
+  function finishRecording(cancelled = false) {
+    if (!recordingHotkey) return;
+    recordingHotkey.classList.remove("recording");
+    recordingHotkey.textContent = "Set key";
+    recordingHotkey = null;
+    if (cancelled) notify("Shortcut recording cancelled");
+  }
+
+  function isEditable(element) {
+    return element && (element.isContentEditable ||
+      ["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName));
+  }
+
+  function handleKeydown(event) {
+    if (recordingHotkey) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.key === "Escape") return finishRecording(true);
+      const value = normalizeKeyEvent(event);
+      if (!value) return;
+      const id = recordingHotkey.dataset.hotkey;
+      const conflict = ["startHotkey", "stopHotkey", "nextHotkey", "copyHotkey"]
+        .find(other => other !== id && $(other).value.toLowerCase() === value.toLowerCase());
+      $(id).value = value;
+      finishRecording();
+      updateHotkeyLabels();
+      saveSettings();
+      notify(conflict ? `Shortcut saved (also assigned to ${conflict.replace("Hotkey", "")})` : `Shortcut set to ${value}`);
+      return;
+    }
+
+    if (event.repeat || isEditable(event.target)) return;
+    const key = normalizeKeyEvent(event);
+    if (!key) return;
+    const actions = [
+      ["startHotkey", startSession],
+      ["stopHotkey", () => stopSession()],
+      ["nextHotkey", copyNext],
+      ["copyHotkey", copyAll]
+    ];
+    const match = actions.find(([id]) => $(id).value && $(id).value.toLowerCase() === key.toLowerCase());
+    if (match) {
+      event.preventDefault();
+      match[1]();
+    }
+  }
+
+  function recordHistory(value) {
+    if (value === lastEditorValue) return;
+    undoStack.push(lastEditorValue);
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack = [];
+    lastEditorValue = value;
+    updateHistoryButtons();
+  }
+
+  function updateHistoryButtons() {
+    $("undoBtn").disabled = undoStack.length === 0;
+    $("redoBtn").disabled = redoStack.length === 0;
+  }
+
+  function rememberCurrentEditorState() {
+    const current = $("messageInput").value;
+    undoStack.push(current);
+    if (undoStack.length > 100) undoStack.shift();
+    redoStack = [];
+    lastEditorValue = current;
+    updateHistoryButtons();
+  }
+
+  function setEditorValue(value) {
+    $("messageInput").value = value;
+    lastEditorValue = value;
+    render();
+    saveSettings();
+    updateHistoryButtons();
+  }
+
+  function undo() {
+    if (!undoStack.length) return;
+    redoStack.push($("messageInput").value);
+    setEditorValue(undoStack.pop());
+  }
+
+  function redo() {
+    if (!redoStack.length) return;
+    undoStack.push($("messageInput").value);
+    setEditorValue(redoStack.pop());
+  }
+
+  function cleanMessages(mode) {
+    const input = $("messageInput");
+    const lines = input.value.split(/\r?\n/);
+    let result;
+    if (mode === "trim") result = lines.map(line => line.trim()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
+    else if (mode === "blank") result = lines.filter(line => line.trim()).join("\n");
+    else result = [...new Set(lines.map(line => line.trim()).filter(Boolean))].join("\n");
+    if (result === input.value) return notify("Nothing needed changing");
+    rememberCurrentEditorState();
+    setEditorValue(result);
+    notify(mode === "duplicates" ? "Duplicate lines removed" : "Message text cleaned");
+  }
+
+  function exportSettings() {
+    try {
+      saveSettings(false);
+      const payload = {
+        app: "Message Studio",
+        version: STORAGE_VERSION,
+        exportedAt: new Date().toISOString(),
+        settings: readSettings()
+      };
+      const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `message-studio-settings-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.style.display = "none";
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+      notify("Settings file exported");
+    } catch (error) {
+      notify("Export failed. Try another browser or allow downloads.");
+    }
+  }
+
+  async function importSettings(file) {
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const incoming = parsed && parsed.settings ? parsed.settings : parsed;
+      if (!incoming || typeof incoming !== "object" || Array.isArray(incoming)) {
+        throw new Error("Invalid settings format");
+      }
+      const merged = { ...defaults };
+      for (const id of fields) {
+        if (Object.prototype.hasOwnProperty.call(incoming, id)) {
+          const value = incoming[id];
+          merged[id] = typeof defaults[id] === "boolean" ? Boolean(value) : String(value ?? defaults[id]);
+        }
+      }
+      rememberCurrentEditorState();
+      applySettings(merged);
+      saveSettings();
+      notify("Settings imported");
+    } catch (error) {
+      notify("That file isn't a valid Message Studio settings export");
+    } finally {
+      $("importFile").value = "";
+    }
+  }
+
+  function bindEvents() {
+    document.querySelectorAll(".tab").forEach(tab => {
+      tab.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach(item => item.classList.toggle("active", item === tab));
+        document.querySelectorAll(".panel").forEach(panel => panel.classList.toggle("active", panel.id === `panel-${tab.dataset.tab}`));
+      });
+    });
+
+    for (const id of fields) {
+      const element = $(id);
+      if (!element) continue;
+      const handler = () => {
+        if (id === "messageInput") {
+          recordHistory(element.value);
+          clearTimeout(saveTimer);
+          saveSettings();
+        } else {
+          saveSettings();
+        }
+        if (id === "randomDelay") $("randomFields").hidden = !element.checked;
+        if (sessionRunning && ["messageInput", "oneMessage"].includes(id)) stopSession("Messages changed — session stopped");
+        nextIndex = 0;
+        render();
+      };
+      element.addEventListener("input", handler);
+      element.addEventListener("change", handler);
+    }
+
+    $("copyAllBtn").addEventListener("click", copyAll);
+    $("copyNextBtn").addEventListener("click", copyNext);
+    $("startBtn").addEventListener("click", startSession);
+    $("stopBtn").addEventListener("click", () => stopSession());
+    $("clearBtn").addEventListener("click", () => {
+      if ($("confirmClear").checked && !confirm("Clear all messages from the editor?")) return;
+      stopSession("");
+      rememberCurrentEditorState();
+      setEditorValue("");
+      nextIndex = 0;
+      notify("Editor cleared");
+    });
+    $("undoBtn").addEventListener("click", undo);
+    $("redoBtn").addEventListener("click", redo);
+    $("trimBtn").addEventListener("click", () => cleanMessages("trim"));
+    $("blankBtn").addEventListener("click", () => cleanMessages("blank"));
+    $("dedupeBtn").addEventListener("click", () => cleanMessages("duplicates"));
+    $("exportBtn").addEventListener("click", exportSettings);
+    $("importFile").addEventListener("change", event => importSettings(event.target.files[0]));
+    $("resetBtn").addEventListener("click", () => {
+      if (!confirm("Reset all settings and messages to their defaults?")) return;
+      stopSession("");
+      applySettings({ ...defaults });
+      undoStack = [];
+      redoStack = [];
+      lastEditorValue = "";
+      saveSettings();
+      updateHistoryButtons();
+      notify("Settings reset");
+    });
+
+    document.querySelectorAll(".record-hotkey").forEach(button => {
+      button.addEventListener("click", () => {
+        if (recordingHotkey) finishRecording(true);
+        recordingHotkey = button;
+        button.classList.add("recording");
+        button.textContent = "Press a key…";
+        notify("Press the shortcut you want. Escape cancels.");
+      });
+    });
+
+    window.addEventListener("keydown", handleKeydown, true);
+    window.addEventListener("blur", () => finishRecording(true));
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") saveSettings(false);
+    });
+    window.addEventListener("pagehide", () => saveSettings(false));
+    window.addEventListener("beforeunload", () => saveSettings(false));
+
+    $("installBtn").addEventListener("click", async () => {
+      if (!window.deferredInstallPrompt) return notify("Use your browser's Install app option to install Message Studio");
+      window.deferredInstallPrompt.prompt();
+      await window.deferredInstallPrompt.userChoice;
+      window.deferredInstallPrompt = null;
+      $("installBtn").hidden = true;
+    });
+    window.addEventListener("beforeinstallprompt", event => {
+      event.preventDefault();
+      window.deferredInstallPrompt = event;
+      $("installBtn").hidden = false;
+    });
+  }
+
+  function init() {
+    bindEvents();
+    restoreSettings();
+    lastEditorValue = $("messageInput").value;
+    updateHistoryButtons();
+
+    if ("serviceWorker" in navigator && location.protocol !== "file:") {
+      navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+        .then(registration => registration.update())
+        .catch(() => setSaveStatus("Offline update check unavailable"));
+    }
+  }
+
+  init();
+})();

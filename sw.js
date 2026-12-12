@@ -1,4 +1,4 @@
-const CACHE_NAME = "message-studio-v3";
+const CACHE_NAME = "message-studio-v4";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -27,30 +27,43 @@ self.addEventListener("activate", event => {
   );
 });
 
-// Network-first for app files: deployments appear promptly. Cached files are
-// used as a fallback when offline. Browser storage (localStorage) is untouched.
 self.addEventListener("fetch", event => {
   const request = event.request;
   if (request.method !== "GET") return;
-
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // Always revalidate navigations and app code so a deployed fix is not hidden
+  // behind an old PWA cache. Keep a cached copy for offline use.
+  const isAppShell = request.mode === "navigate" ||
+    ["app.js", "index.html", "styles.css", "manifest.webmanifest"].some(file => url.pathname.endsWith("/" + file));
+
   event.respondWith((async () => {
+    if (isAppShell) {
+      try {
+        const response = await fetch(request, { cache: "no-store" });
+        if (response && response.ok) {
+          const cache = await caches.open(CACHE_NAME);
+          await cache.put(request, response.clone());
+        }
+        return response;
+      } catch (error) {
+        return (await caches.match(request)) ||
+          (request.mode === "navigate" ? await caches.match("./index.html") : Response.error());
+      }
+    }
+
     try {
-      const response = await fetch(request, { cache: "no-store" });
+      const cached = await caches.match(request);
+      if (cached) return cached;
+      const response = await fetch(request);
       if (response && response.ok) {
         const cache = await caches.open(CACHE_NAME);
         cache.put(request, response.clone());
       }
       return response;
     } catch (error) {
-      const cached = await caches.match(request);
-      if (cached) return cached;
-      if (request.mode === "navigate") {
-        return (await caches.match("./index.html")) || Response.error();
-      }
-      return Response.error();
+      return (await caches.match(request)) || Response.error();
     }
   })());
 });

@@ -5,3 +5,13 @@
 
 .session-card{border:1px solid #414a65;background:linear-gradient(135deg,#22283a,#191e2b);border-radius:13px;padding:17px;margin:19px 0}.session-top{display:flex;justify-content:space-between;align-items:flex-start;gap:15px}.session-top h3,.subsection-title{font:600 15px 'Space Grotesk';margin:0}.session-top p,.subsection-copy{font-size:11px;color:var(--muted);line-height:1.5;margin:6px 0 0;max-width:590px}.session-status{font-size:10px;font-weight:700;border-radius:30px;padding:6px 10px;white-space:nowrap}.session-status.stopped{background:#343b4d;color:#bac2d5}.session-status.running{background:#214a3c;color:#a9e9c9}.session-progress{height:6px;border-radius:9px;background:#11141d;overflow:hidden;margin:17px 0 8px}.session-progress div{height:100%;width:0;background:#a8b8ff;transition:width .2s}.session-details{display:flex;justify-content:space-between;color:var(--muted);font-size:10px}.session-buttons{margin-bottom:0}.button-danger{background:#673b45;color:#ffe9ed;border-color:#85505b}.button:disabled{opacity:.4;cursor:not-allowed;transform:none}.subsection-title{margin:22px 0 5px}.subsection-copy{margin:0 0 14px}.hotkey-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.hotkey-setting{display:flex;align-items:center;justify-content:space-between;gap:12px;border:1px solid #303849;background:#11141d;border-radius:10px;padding:12px}.hotkey-setting strong{font-size:12px;display:block}.hotkey-setting small{font-size:10px;color:var(--accent);display:block;margin-top:5px}.record-hotkey{white-space:nowrap;padding:8px 10px;font-size:10px}.record-hotkey.recording{border-color:var(--accent);background:#414b70;color:white}
 @media(max-width:650px){.hotkey-grid{grid-template-columns:1fr}.session-top{flex-direction:column}.session-buttons .button{flex:1}}
+
+/* Message editor tools and persistent-save feedback */
+.editor-tools{margin:10px 0 18px}
+.editor-tools .button{padding:9px 11px}
+.button:disabled{opacity:.38;cursor:not-allowed;transform:none}
+.sync-label{transition:color .2s}
+.sync-label.save-error{color:#ffb2b2}
+.sync-label.save-ok{color:var(--good)}
+.sync-label.save-error i{background:#e58c8c}
+@media(max-width:650px){.editor-tools{gap:7px}.editor-tools .button{flex:1 1 auto}}

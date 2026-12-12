@@ -38,3 +38,15 @@ Upload the contents of this folder to a static host such as GitHub Pages, Netlif
 
 ## Data and privacy
 Messages and settings are stored in browser local storage on that device. They are not uploaded to a server. Use Export settings to move your setup to another device. Clearing browser site data can erase locally stored settings.
+
+
+## Reliability update
+
+- Message drafts and settings save synchronously to this browser's local storage as you type or change options.
+- The message draft is restored on startup and is no longer overwritten by an older asynchronous database write.
+- Export creates a downloadable JSON backup; import accepts both the current backup format and older flat settings files.
+- Hotkey recording listens in the capture phase, supports Escape to cancel, and avoids firing shortcuts while typing in editable fields.
+- Added editor undo/redo, spacing cleanup, blank-line removal, and duplicate-line removal.
+- The service worker cache was versioned and app-shell requests revalidate against the deployed site.
+
+Storage remains local to the browser/device and website origin. It does not sync automatically between devices. Clearing browser site data can erase local drafts. Export a backup before clearing site data or changing browsers.
