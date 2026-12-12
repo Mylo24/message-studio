@@ -62,7 +62,7 @@
       </div>
       <div class="session-card">
         <div class="session-top">
-          <div><h3>Message session</h3><p>Send each message through the Discord desktop app currently open on this PC. Keep Discord signed in with your destination channel selected.</p></div>
+          <div><h3>Message session</h3><p>Start a guided sequence that copies each message to your clipboard on a timer. You paste and send it yourself in Discord.</p></div>
           <span class="session-status stopped" id="sessionStatus">Stopped</span>
         </div>
         <div class="session-progress"><div id="sessionProgress"></div></div>
@@ -70,13 +70,12 @@
         <div class="toolbar session-buttons">
           <button class="button button-primary" id="startBtn" type="button">Start</button>
           <button class="button button-danger" id="stopBtn" type="button" disabled>Stop</button>
-          <button class="button button-secondary" id="restartBtn" type="button" disabled>Restart</button>
           <button class="button button-secondary" id="copyAllBtn" type="button">Copy all</button>
           <button class="button button-quiet" id="copyNextBtn" type="button">Copy next</button>
           <button class="button button-quiet" id="clearBtn" type="button">Clear</button>
         </div>
       </div>
-      <div class="notice" id="copyStatus" role="status" aria-live="polite">Sending requires the free Message Studio Companion running on this Windows PC. Select the destination channel in Discord before starting.</div>
+      <div class="notice" id="copyStatus" role="status" aria-live="polite">Messages are copied to your clipboard only. Message Studio does not send them to Discord.</div>
       <div class="preview-heading"><h3>Preview</h3><span id="previewCount">Nothing to preview yet</span></div>
       <div class="preview-list" id="previewList"><div class="empty-state">Your message previews will appear here.</div></div>
     </section>
@@ -111,15 +110,6 @@
         <div><strong>Show message previews</strong><small>Display a copy button beside each message.</small></div>
         <label class="switch"><input type="checkbox" id="showPreview" checked><span></span></label>
       </div>
-      <h3 class="subsection-title">Keyboard shortcuts</h3>
-      <p class="subsection-copy">Click a button, then press the key or key combination you want. Shortcuts work while Message Studio is open and focused.</p>
-      <div class="hotkey-grid">
-        <div class="hotkey-setting"><div><strong>Start session</strong><small id="startHotkeyLabel">F6</small><input type="hidden" id="startHotkey" value="F6"></div><button type="button" class="button button-secondary record-hotkey" data-hotkey="startHotkey" aria-pressed="false">Set key</button></div>
-        <div class="hotkey-setting"><div><strong>Stop session</strong><small id="stopHotkeyLabel">F7</small><input type="hidden" id="stopHotkey" value="F7"></div><button type="button" class="button button-secondary record-hotkey" data-hotkey="stopHotkey" aria-pressed="false">Set key</button></div>
-        <div class="hotkey-setting"><div><strong>Copy next message</strong><small id="nextHotkeyLabel">Alt + Shift + N</small><input type="hidden" id="nextHotkey" value="Alt+Shift+N"></div><button type="button" class="button button-secondary record-hotkey" data-hotkey="nextHotkey" aria-pressed="false">Set key</button></div>
-        <div class="hotkey-setting"><div><strong>Copy all messages</strong><small id="copyHotkeyLabel">Alt + Shift + C</small><input type="hidden" id="copyHotkey" value="Alt+Shift+C"></div><button type="button" class="button button-secondary record-hotkey" data-hotkey="copyHotkey" aria-pressed="false">Set key</button></div>
-      </div>
-      <p class="fine-print">Hotkeys cannot control Discord or type into another app. Your browser may reserve certain shortcuts.</p>
       <div class="toolbar wrap">
         <button class="button button-primary" id="exportBtn" type="button">Export settings</button>
         <label class="button button-secondary file-button">Import settings<input type="file" id="importFile" accept="application/json,.json" hidden></label>

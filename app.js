@@ -10,16 +10,13 @@
   const fields = [
     "messageInput", "oneMessage", "loops", "lineDelay", "cycleDelay",
     "startNumber", "numberStep", "randomDelay", "randomMin", "randomMax",
-    "confirmClear", "showPreview", "startHotkey", "stopHotkey",
-    "nextHotkey", "copyHotkey"
+    "confirmClear", "showPreview"
   ];
   const defaults = {
     messageInput: "", oneMessage: false, loops: "1", lineDelay: "1",
     cycleDelay: "5", startNumber: "1", numberStep: "1",
     randomDelay: false, randomMin: "1", randomMax: "3",
-    confirmClear: true, showPreview: true,
-    startHotkey: "F8", stopHotkey: "F9",
-    nextHotkey: "Alt+Shift+N", copyHotkey: "Alt+Shift+C"
+    confirmClear: true, showPreview: true
   };
 
   let nextIndex = 0;
@@ -32,7 +29,6 @@
   let sessionRunId = 0;
   let cancelSessionWait = null;
   let nextAt = 0;
-  let recordingHotkey = null;
   let undoStack = [];
   let redoStack = [];
   let lastEditorValue = "";
@@ -76,7 +72,6 @@
       else element.value = String(value);
     }
     $("randomFields").hidden = !$("randomDelay").checked;
-    updateHotkeyLabels();
     render();
   }
 
@@ -93,7 +88,6 @@
       localStorage.setItem(STORAGE_KEY, serialized);
       localStorage.setItem(MESSAGE_KEY, settings.messageInput || "");
       setSaveStatus("Saved on this device");
-      syncCompanionHotkeys(true);
       return true;
     } catch (error) {
       setSaveStatus("Not saved — browser storage unavailable", true);
@@ -340,148 +334,6 @@
     notify("Session restarted from the first message");
   }
 
-  // Synchronize the user's configured shortcuts with the Windows companion.
-  // The companion registers them globally, so they work while Discord is focused.
-  let companionEventPoll = null;
-  let lastHotkeySync = 0;
-  let lastHotkeySyncErrorAt = 0;
-  async function syncCompanionHotkeys(force = false) {
-    const now = Date.now();
-    if (!force && now - lastHotkeySync < 1800) return;
-    lastHotkeySync = now;
-    try {
-      const response = await fetch(`${COMPANION_URL}/hotkeys`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          start: $("startHotkey").value,
-          stop: $("stopHotkey").value,
-          next: $("nextHotkey").value,
-          copy: $("copyHotkey").value
-        })
-      });
-      if (!response.ok) {
-        const result = await response.json().catch(() => ({}));
-        throw new Error(result.error || `Hotkey sync failed (${response.status})`);
-      }
-    } catch (error) {
-      // Do not fail silently: the companion may be offline or Windows may reject the hook.
-      if (Date.now() - lastHotkeySyncErrorAt > 8000) {
-        lastHotkeySyncErrorAt = Date.now();
-        notify(`Global shortcut sync failed: ${error.message || "Companion unavailable"}`);
-      }
-    }
-  }
-
-  async function pollCompanionEvents() {
-    syncCompanionHotkeys();
-    try {
-      const response = await fetch(`${COMPANION_URL}/events`, { cache: "no-store" });
-      if (!response.ok) return;
-      const data = await response.json();
-      for (const event of (Array.isArray(data.events) ? data.events : [])) {
-        if (event === "start") startSession();
-        else if (event === "stop") stopSession("Stopped with configured shortcut");
-        else if (event === "next") copyNext();
-        else if (event === "copy") copyAll();
-      }
-    } catch (_) { /* Companion may not be running yet. */ }
-  }
-
-  function normalizeKeyEvent(event) {
-    const modifiers = [];
-    if (event.ctrlKey) modifiers.push("Ctrl");
-    if (event.altKey) modifiers.push("Alt");
-    if (event.shiftKey) modifiers.push("Shift");
-    if (event.metaKey) modifiers.push("Meta");
-
-    // Modifier keys are only part of a shortcut when paired with another key.
-    if (["Control", "Alt", "Shift", "Meta"].includes(event.key)) return null;
-
-    const aliases = {
-      " ": "Space", Spacebar: "Space", Esc: "Escape",
-      Left: "ArrowLeft", Right: "ArrowRight",
-      Up: "ArrowUp", Down: "ArrowDown", Del: "Delete"
-    };
-    let key = aliases[event.key] || event.key;
-    if (key.length === 1) key = key.toUpperCase();
-    if (!key) return null;
-
-    return [...modifiers, key].join("+");
-  }
-
-  function updateHotkeyLabels() {
-    for (const key of ["start", "stop", "next", "copy"]) {
-      const id = `${key}Hotkey`;
-      const label = $(`${id}Label`);
-      const input = $(id);
-      if (label && input) label.textContent = input.value || "Not set";
-    }
-  }
-
-  function finishRecording(cancelled = false) {
-    if (!recordingHotkey) return;
-    recordingHotkey.classList.remove("recording");
-    recordingHotkey.setAttribute("aria-pressed", "false");
-    recordingHotkey.textContent = "Set key";
-    recordingHotkey = null;
-    if (cancelled) notify("Shortcut recording cancelled");
-  }
-
-  function isEditable(element) {
-    return element && (element.isContentEditable ||
-      ["INPUT", "TEXTAREA", "SELECT"].includes(element.tagName));
-  }
-
-  function handleKeydown(event) {
-    if (event.isComposing) return;
-
-    // Recording takes priority over every other page interaction, including
-    // focused buttons and text fields. This prevents captured keys being typed
-    // into the editor or triggering browser/page controls.
-    if (recordingHotkey) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (typeof event.stopImmediatePropagation === "function") event.stopImmediatePropagation();
-      if (event.repeat) return;
-      if (event.key === "Escape") return finishRecording(true);
-
-      const value = normalizeKeyEvent(event);
-      if (!value) return;
-
-      const id = recordingHotkey.dataset.hotkey;
-      const conflict = ["startHotkey", "stopHotkey", "nextHotkey", "copyHotkey"]
-        .find(other => other !== id && $(other).value.toLowerCase() === value.toLowerCase());
-      if (conflict) {
-        finishRecording();
-        notify(`That shortcut is already assigned to ${conflict.replace("Hotkey", "")}. Choose another key.`);
-        return;
-      }
-
-      $(id).value = value;
-      finishRecording();
-      updateHotkeyLabels();
-      saveSettings();
-      notify(`Shortcut saved: ${value}`);
-      return;
-    }
-
-    if (event.repeat || isEditable(event.target)) return;
-    const key = normalizeKeyEvent(event);
-    if (!key) return;
-    const actions = [
-      ["startHotkey", startSession],
-      ["stopHotkey", () => stopSession()],
-      ["nextHotkey", copyNext],
-      ["copyHotkey", copyAll]
-    ];
-    const match = actions.find(([id]) => $(id).value && $(id).value.toLowerCase() === key.toLowerCase());
-    if (match) {
-      event.preventDefault();
-      match[1]();
-    }
-  }
-
   function recordHistory(value) {
     if (value === lastEditorValue) return;
     undoStack.push(lastEditorValue);
@@ -649,24 +501,6 @@
       notify("Settings reset");
     });
 
-    document.querySelectorAll(".record-hotkey").forEach(button => {
-      button.addEventListener("click", () => {
-        if (recordingHotkey) finishRecording(true);
-        recordingHotkey = button;
-        button.classList.add("recording");
-        button.setAttribute("aria-pressed", "true");
-        button.textContent = "Waiting for key…";
-        // Remove the browser's focused-button highlight; the document-level
-        // capture listener remains active while the page itself has focus.
-        button.blur();
-        notify("Press a key or key combination. Escape cancels.");
-      });
-    });
-
-    // Listen at the earliest browser event phase. Window capture runs before
-    // document and target handlers, so focused controls cannot consume keys.
-    window.addEventListener("keydown", handleKeydown, { capture: true });
-    window.addEventListener("blur", () => finishRecording(true));
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") saveSettings(false);
     });
@@ -690,8 +524,6 @@
   function init() {
     bindEvents();
     restoreSettings();
-    companionEventPoll = setInterval(pollCompanionEvents, 400);
-    pollCompanionEvents();
     lastEditorValue = $("messageInput").value;
     updateHistoryButtons();
 
