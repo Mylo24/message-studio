@@ -85,8 +85,10 @@
         savedAt: new Date().toISOString(),
         settings
       });
-      localStorage.setItem(STORAGE_KEY, serialized);
+      // Store the draft separately and in the settings bundle for recovery
+      // across versions. Both writes are synchronous before the UI reports Saved.
       localStorage.setItem(MESSAGE_KEY, settings.messageInput || "");
+      localStorage.setItem(STORAGE_KEY, serialized);
       setSaveStatus("Saved on this device");
       return true;
     } catch (error) {
@@ -105,9 +107,16 @@
         const stored = parsed && parsed.settings ? parsed.settings : parsed;
         if (stored && typeof stored === "object") settings = { ...settings, ...stored };
       }
-      // The dedicated message key is the authoritative draft when present.
+      // Prefer the dedicated draft when it contains text. Older builds could
+      // leave an empty dedicated key behind, which must not erase a valid
+      // messageInput saved inside the settings object.
       const draft = localStorage.getItem(MESSAGE_KEY);
-      if (draft !== null) settings.messageInput = draft;
+      const savedMessages = typeof settings.messageInput === "string" ? settings.messageInput : "";
+      if (draft !== null && (draft.length > 0 || savedMessages.length === 0)) {
+        settings.messageInput = draft;
+      } else {
+        settings.messageInput = savedMessages;
+      }
     } catch (error) {
       setSaveStatus("Saved data couldn't be read", true);
     }
