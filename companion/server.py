@@ -102,43 +102,32 @@ def find_discord_window():
     def callback(hwnd, _):
         if not win32gui.IsWindowVisible(hwnd):
             return
+        title = win32gui.GetWindowText(hwnd)
+        if not title:
+            return
         try:
             _, pid = win32process.GetWindowThreadProcessId(hwnd)
-            name = psutil.Process(pid).name().lower()
+            proc = psutil.Process(pid)
+            name = proc.name().lower()
             if name in ("discord.exe", "discordcanary.exe", "discordptb.exe"):
-                title = win32gui.GetWindowText(hwnd)
-                left, top, right, bottom = win32gui.GetWindowRect(hwnd)
-                area = max(0, right-left) * max(0, bottom-top)
-                if title and area > 100000:
-                    matches.append((area, hwnd))
+                matches.append((hwnd, title))
         except (psutil.Error, win32gui.error):
             pass
     win32gui.EnumWindows(callback, None)
     if not matches:
-        raise CompanionError("Discord desktop was not found. Open Discord and the channel you want to use.")
-    # Prefer Discord's largest titled window, not a small pop-out or helper window.
-    matches.sort(reverse=True)
-    return matches[0][1]
+        raise CompanionError("Couldn't find a running Discord window. Open Discord and select a channel first.")
+    return matches[0][0]
 
 def send_to_discord(message):
-    """Send through the Discord desktop window using the original working flow.
-
-    Discord is briefly activated for the send, then the previously active
-    application is restored. The currently open Discord channel is used.
-    """
+    """Use the same window selection and send sequence as the original Windows app."""
     global last_send, sent_count
     now = time.monotonic()
     with lock:
         if sent_count >= MAX_MESSAGES_PER_RUN:
-            raise CompanionError(
-                "Safety limit reached: 500 messages for this companion session. "
-                "Restart the companion to reset it."
-            )
+            raise CompanionError("Safety limit reached: 500 messages for this companion session. Restart the companion to reset it.")
         remaining = MIN_SEND_INTERVAL - (now - last_send)
         if last_send and remaining > 0:
-            raise CompanionError(
-                f"Please wait {remaining:.1f} more seconds before sending another message."
-            )
+            raise CompanionError(f"Please wait {remaining:.1f} more seconds before sending another message.")
 
         hwnd = find_discord_window()
         previous = win32gui.GetForegroundWindow()
@@ -149,28 +138,21 @@ def send_to_discord(message):
             else:
                 win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
 
-            # Match the original Discord Auto Typer implementation: request
-            # activation, tolerate a pywin32 activation exception, then verify
-            # whether Windows actually made Discord the foreground window.
+            # Exact activation behavior from Discord_Auto_Typer_Windows/main.py.
             try:
                 win32gui.SetForegroundWindow(hwnd)
-            except Exception:
-                logging.exception("SetForegroundWindow raised; checking actual foreground window")
+            except win32gui.error:
+                pass
             time.sleep(0.25)
 
             if win32gui.GetForegroundWindow() != hwnd:
-                raise CompanionError(
-                    "Windows would not activate Discord. Click Discord once, then try again."
-                )
+                raise CompanionError("Windows wouldn't activate Discord. Try clicking Discord once, then start again.")
 
             left, top, right, bottom = win32gui.GetWindowRect(hwnd)
             width, height = right - left, bottom - top
             if width < 500 or height < 350:
-                raise CompanionError(
-                    "The Discord window is too small to safely locate its message box."
-                )
+                raise CompanionError("The Discord window is too small to safely locate its message box.")
 
-            # Send in the channel already open in Discord.
             x = left + int(width * 0.55)
             y = bottom - max(55, min(85, int(height * 0.09)))
             pyautogui.click(x, y)
@@ -183,17 +165,13 @@ def send_to_discord(message):
             last_send = time.monotonic()
             sent_count += 1
         finally:
-            # Restore the app that was active before Discord was activated.
             try:
                 if was_minimized:
                     win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
                 elif previous and previous != hwnd and win32gui.IsWindow(previous):
-                    try:
-                        win32gui.SetForegroundWindow(previous)
-                    except Exception:
-                        logging.exception("Could not restore previous foreground window")
-            except Exception:
-                logging.exception("Could not restore the previously active window")
+                    win32gui.SetForegroundWindow(previous)
+            except win32gui.error:
+                pass
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
