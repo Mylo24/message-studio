@@ -18,7 +18,7 @@
     cycleDelay: "5", startNumber: "1", numberStep: "1",
     randomDelay: false, randomMin: "1", randomMax: "3",
     confirmClear: true, showPreview: true,
-    startHotkey: "F6", stopHotkey: "F7",
+    startHotkey: "F8", stopHotkey: "F9",
     nextHotkey: "Alt+Shift+N", copyHotkey: "Alt+Shift+C"
   };
 
@@ -339,6 +339,21 @@
     notify("Session restarted from the first message");
   }
 
+  // The Windows companion listens for global F8/F9 hotkeys. The page polls
+  // this local endpoint so shortcuts also work while another app is focused.
+  let companionEventPoll = null;
+  async function pollCompanionEvents() {
+    try {
+      const response = await fetch(`${COMPANION_URL}/events`, { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await response.json();
+      for (const event of (Array.isArray(data.events) ? data.events : [])) {
+        if (event === "start") startSession();
+        else if (event === "stop") stopSession("Stopped with F9");
+      }
+    } catch (_) { /* Companion may not be running yet. */ }
+  }
+
   function normalizeKeyEvent(event) {
     const modifiers = [];
     if (event.ctrlKey) modifiers.push("Ctrl");
@@ -641,6 +656,8 @@
   function init() {
     bindEvents();
     restoreSettings();
+    companionEventPoll = setInterval(pollCompanionEvents, 400);
+    pollCompanionEvents();
     lastEditorValue = $("messageInput").value;
     updateHistoryButtons();
 

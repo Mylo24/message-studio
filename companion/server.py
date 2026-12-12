@@ -4,6 +4,7 @@ No Discord token, password, or API credentials are used.
 import json
 import threading
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import psutil
@@ -12,6 +13,7 @@ import pyperclip
 import win32con
 import win32gui
 import win32process
+import keyboard
 
 HOST = "127.0.0.1"
 PORT = 8765
@@ -21,6 +23,8 @@ MAX_MESSAGES_PER_RUN = 500
 last_send = 0.0
 sent_count = 0
 lock = threading.Lock()
+event_lock = threading.Lock()
+pending_events = deque(maxlen=20)
 
 class CompanionError(Exception):
     pass
@@ -34,13 +38,40 @@ def find_discord_window():
             _, pid = win32process.GetWindowThreadProcessId(hwnd)
             name = psutil.Process(pid).name().lower()
             if name in ("discord.exe", "discordcanary.exe", "discordptb.exe"):
-                matches.append(hwnd)
+                title = win32gui.GetWindowText(hwnd)
+                left, top, right, bottom = win32gui.GetWindowRect(hwnd)
+                area = max(0, right-left) * max(0, bottom-top)
+                if title and area > 100000:
+                    matches.append((area, hwnd))
         except (psutil.Error, win32gui.error):
             pass
     win32gui.EnumWindows(callback, None)
     if not matches:
-        raise CompanionError("Discord desktop was not found. Open Discord and select a channel first.")
-    return matches[0]
+        raise CompanionError("Discord desktop was not found. Open Discord and the channel you want to use.")
+    # Prefer Discord's largest titled window, not a small pop-out or helper window.
+    matches.sort(reverse=True)
+    return matches[0][1]
+
+def activate_window(hwnd):
+    """Ask Windows to foreground Discord, temporarily attaching input queues."""
+    current = win32gui.GetForegroundWindow()
+    current_thread = win32process.GetWindowThreadProcessId(current)[0] if current else 0
+    target_thread = win32process.GetWindowThreadProcessId(hwnd)[0]
+    attached = False
+    try:
+        if current_thread and current_thread != target_thread:
+            attached = win32process.AttachThreadInput(current_thread, target_thread, True)
+        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        win32gui.BringWindowToTop(hwnd)
+        win32gui.SetForegroundWindow(hwnd)
+        time.sleep(0.35)
+        return win32gui.GetForegroundWindow() == hwnd
+    finally:
+        if attached:
+            try:
+                win32process.AttachThreadInput(current_thread, target_thread, False)
+            except Exception:
+                pass
 
 def send_to_discord(message):
     global last_send, sent_count
@@ -55,17 +86,14 @@ def send_to_discord(message):
         previous = win32gui.GetForegroundWindow()
         was_minimized = win32gui.IsIconic(hwnd)
         try:
-            if was_minimized:
-                win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-            win32gui.SetForegroundWindow(hwnd)
-            time.sleep(0.3)
-            if win32gui.GetForegroundWindow() != hwnd:
-                raise CompanionError("Windows could not activate Discord. Click Discord once and try again.")
+            if not activate_window(hwnd):
+                raise CompanionError("Windows would not activate Discord. Keep Discord open and unlocked, then try again.")
             left, top, right, bottom = win32gui.GetWindowRect(hwnd)
             width, height = right - left, bottom - top
             if width < 500 or height < 350:
                 raise CompanionError("Discord window is too small. Maximize it and try again.")
-            # The user must manually select the destination channel before starting.
+            # Do not navigate or select a channel. Use the channel already open
+            # in Discord and focus only its message composer.
             x = left + int(width * 0.55)
             y = bottom - max(55, min(85, int(height * 0.09)))
             pyautogui.click(x, y)
@@ -115,6 +143,11 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path == "/events":
+            with event_lock:
+                events = list(pending_events)
+                pending_events.clear()
+            return self._json(200, {"ok": True, "events": events})
         if self.path != "/health":
             return self._json(404, {"ok": False, "error": "Not found"})
         try:

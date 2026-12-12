@@ -2,3 +2,4 @@ pyautogui>=0.9.54
 pyperclip>=1.9.0
 pywin32>=306
 psutil>=6.0.0
+keyboard>=0.13.5
