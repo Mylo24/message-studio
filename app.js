@@ -322,7 +322,8 @@
     for (const key of ["start", "stop", "next", "copy"]) {
       const id = `${key}Hotkey`;
       const label = $(`${id}Label`);
-      if (label) label.textContent = $(id).value || "Not set";
+      const input = $(id);
+      if (label && input) label.textContent = input.value || "Not set";
     }
   }
 
@@ -562,6 +563,9 @@
         button.classList.add("recording");
         button.setAttribute("aria-pressed", "true");
         button.textContent = "Waiting for key…";
+        // Remove the browser's focused-button highlight; the document-level
+        // capture listener remains active while the page itself has focus.
+        button.blur();
         notify("Press a key or key combination. Escape cancels.");
       });
     });
