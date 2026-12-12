@@ -120,69 +120,57 @@ def find_discord_window():
     matches.sort(reverse=True)
     return matches[0][1]
 
-def activate_window(hwnd):
-    """Activate a target window from this worker thread despite Windows focus rules."""
-    if not hwnd or not win32gui.IsWindow(hwnd):
-        return False
-
-    # SetForegroundWindow can be denied when called from a background worker.
-    # Temporarily attach this thread's input queue to the current foreground
-    # thread, which is the documented Windows workaround for this situation.
-    foreground = win32gui.GetForegroundWindow()
-    current_thread = win32api.GetCurrentThreadId()
-    foreground_thread = (
-        win32process.GetWindowThreadProcessId(foreground)[0] if foreground else 0
-    )
-    attached = False
-    try:
-        if foreground_thread and foreground_thread != current_thread:
-            win32process.AttachThreadInput(current_thread, foreground_thread, True)
-            attached = True
-
-        if win32gui.IsIconic(hwnd):
-            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
-        else:
-            win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
-
-        win32gui.BringWindowToTop(hwnd)
-        try:
-            win32gui.SetActiveWindow(hwnd)
-        except win32gui.error:
-            pass
-        win32gui.SetForegroundWindow(hwnd)
-        time.sleep(0.25)
-        return win32gui.GetForegroundWindow() == hwnd
-    except Exception:
-        logging.exception("Could not activate window hwnd=%s", hwnd)
-        return False
-    finally:
-        if attached:
-            try:
-                win32process.AttachThreadInput(current_thread, foreground_thread, False)
-            except Exception:
-                logging.exception("Could not detach Windows input queues")
-
 def send_to_discord(message):
+    """Send through the Discord desktop window using the original working flow.
+
+    Discord is briefly activated for the send, then the previously active
+    application is restored. The currently open Discord channel is used.
+    """
     global last_send, sent_count
     now = time.monotonic()
     with lock:
         if sent_count >= MAX_MESSAGES_PER_RUN:
-            raise CompanionError("Safety limit reached: 500 messages for this companion session. Restart the companion to reset it.")
+            raise CompanionError(
+                "Safety limit reached: 500 messages for this companion session. "
+                "Restart the companion to reset it."
+            )
         remaining = MIN_SEND_INTERVAL - (now - last_send)
         if last_send and remaining > 0:
-            raise CompanionError(f"Please wait {remaining:.1f} more seconds before sending another message.")
+            raise CompanionError(
+                f"Please wait {remaining:.1f} more seconds before sending another message."
+            )
+
         hwnd = find_discord_window()
         previous = win32gui.GetForegroundWindow()
         was_minimized = win32gui.IsIconic(hwnd)
         try:
-            if not activate_window(hwnd):
-                raise CompanionError("Windows would not activate Discord. Keep Discord open and unlocked, then try again.")
+            if was_minimized:
+                win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+            else:
+                win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
+
+            # Match the original Discord Auto Typer implementation: request
+            # activation, tolerate a pywin32 activation exception, then verify
+            # whether Windows actually made Discord the foreground window.
+            try:
+                win32gui.SetForegroundWindow(hwnd)
+            except Exception:
+                logging.exception("SetForegroundWindow raised; checking actual foreground window")
+            time.sleep(0.25)
+
+            if win32gui.GetForegroundWindow() != hwnd:
+                raise CompanionError(
+                    "Windows would not activate Discord. Click Discord once, then try again."
+                )
+
             left, top, right, bottom = win32gui.GetWindowRect(hwnd)
             width, height = right - left, bottom - top
             if width < 500 or height < 350:
-                raise CompanionError("Discord window is too small. Maximize it and try again.")
-            # Do not navigate or select a channel. Use the channel already open
-            # in Discord and focus only its message composer.
+                raise CompanionError(
+                    "The Discord window is too small to safely locate its message box."
+                )
+
+            # Send in the channel already open in Discord.
             x = left + int(width * 0.55)
             y = bottom - max(55, min(85, int(height * 0.09)))
             pyautogui.click(x, y)
@@ -195,12 +183,15 @@ def send_to_discord(message):
             last_send = time.monotonic()
             sent_count += 1
         finally:
+            # Restore the app that was active before Discord was activated.
             try:
                 if was_minimized:
                     win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
-                if previous and previous != hwnd and win32gui.IsWindow(previous):
-                    # Return focus to the browser/other app the user was using.
-                    activate_window(previous)
+                elif previous and previous != hwnd and win32gui.IsWindow(previous):
+                    try:
+                        win32gui.SetForegroundWindow(previous)
+                    except Exception:
+                        logging.exception("Could not restore previous foreground window")
             except Exception:
                 logging.exception("Could not restore the previously active window")
 
