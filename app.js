@@ -8,7 +8,7 @@
   const COMPANION_URL = "http://127.0.0.1:8765";
   const MAX_MESSAGES_PER_RUN = 500;
   const COMPANION_STATUS_TIMEOUT = 5000;
-  const EXPECTED_COMPANION_VERSION = "2026.12.12.3";
+  const EXPECTED_COMPANION_VERSION = "2026.12.12.4";
   const fields = [
     "messageInput", "oneMessage", "loops", "lineDelay", "cycleDelay",
     "startNumber", "numberStep", "randomDelay", "randomMin", "randomMax",
