@@ -53,12 +53,22 @@
         <div><strong>Keep all text as one message</strong><small>Copy the entire editor as one message instead of separate lines.</small></div>
         <label class="switch"><input type="checkbox" id="oneMessage"><span></span></label>
       </div>
-      <div class="toolbar">
-        <button class="button button-primary" id="copyAllBtn">Copy all messages</button>
-        <button class="button button-secondary" id="copyNextBtn">Copy next message</button>
-        <button class="button button-quiet" id="clearBtn">Clear</button>
+      <div class="session-card">
+        <div class="session-top">
+          <div><h3>Message session</h3><p>Start a guided sequence that copies each message to your clipboard on a timer. You paste and send it yourself in Discord.</p></div>
+          <span class="session-status stopped" id="sessionStatus">Stopped</span>
+        </div>
+        <div class="session-progress"><div id="sessionProgress"></div></div>
+        <div class="session-details"><span id="sessionPosition">Ready to start</span><span id="sessionCountdown">—</span></div>
+        <div class="toolbar session-buttons">
+          <button class="button button-primary" id="startBtn">Start</button>
+          <button class="button button-danger" id="stopBtn" disabled>Stop</button>
+          <button class="button button-secondary" id="copyAllBtn">Copy all</button>
+          <button class="button button-quiet" id="copyNextBtn">Copy next</button>
+          <button class="button button-quiet" id="clearBtn">Clear</button>
+        </div>
       </div>
-      <div class="notice" id="copyStatus" role="status" aria-live="polite">Your messages stay in this browser unless you export them.</div>
+      <div class="notice" id="copyStatus" role="status" aria-live="polite">Messages are copied to your clipboard only. Message Studio does not send them to Discord.</div>
       <div class="preview-heading"><h3>Preview</h3><span id="previewCount">Nothing to preview yet</span></div>
       <div class="preview-list" id="previewList"><div class="empty-state">Your message previews will appear here.</div></div>
     </section>
@@ -93,14 +103,15 @@
         <div><strong>Show message previews</strong><small>Display a copy button beside each message.</small></div>
         <label class="switch"><input type="checkbox" id="showPreview" checked><span></span></label>
       </div>
-      <div class="settings-grid">
-        <label class="setting"><span>Copy shortcut</span><small>Keyboard shortcut while this page is open.</small>
-          <select id="copyShortcut"><option value="Alt+Shift+C">Alt + Shift + C</option><option value="Ctrl+Shift+C">Ctrl + Shift + C</option><option value="Alt+C">Alt + C</option></select>
-        </label>
-        <label class="setting"><span>Next-message shortcut</span><small>Keyboard shortcut while this page is open.</small>
-          <select id="nextShortcut"><option value="Alt+Shift+N">Alt + Shift + N</option><option value="Ctrl+Shift+N">Ctrl + Shift + N</option><option value="Alt+N">Alt + N</option></select>
-        </label>
+      <h3 class="subsection-title">Keyboard shortcuts</h3>
+      <p class="subsection-copy">Click a button, then press the key or key combination you want. Shortcuts work while Message Studio is open and focused.</p>
+      <div class="hotkey-grid">
+        <div class="hotkey-setting"><div><strong>Start session</strong><small id="startHotkeyLabel">Not set</small></div><button class="button button-secondary record-hotkey" data-hotkey="startHotkey">Set key</button></div>
+        <div class="hotkey-setting"><div><strong>Stop session</strong><small id="stopHotkeyLabel">Not set</small></div><button class="button button-secondary record-hotkey" data-hotkey="stopHotkey">Set key</button></div>
+        <div class="hotkey-setting"><div><strong>Copy next message</strong><small id="nextHotkeyLabel">Alt + Shift + N</small></div><button class="button button-secondary record-hotkey" data-hotkey="nextHotkey">Set key</button></div>
+        <div class="hotkey-setting"><div><strong>Copy all messages</strong><small id="copyHotkeyLabel">Alt + Shift + C</small></div><button class="button button-secondary record-hotkey" data-hotkey="copyHotkey">Set key</button></div>
       </div>
+      <p class="fine-print">Hotkeys cannot control Discord or type into another app. Your browser may reserve certain shortcuts.</p>
       <div class="toolbar wrap">
         <button class="button button-primary" id="exportBtn">Export settings</button>
         <label class="button button-secondary file-button">Import settings<input type="file" id="importFile" accept="application/json,.json" hidden></label>
