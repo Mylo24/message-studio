@@ -27,6 +27,8 @@
   let sessionRunning = false;
   let sessionCycle = 0;
   let sessionMessage = 0;
+  let sessionRunId = 0;
+  let cancelSessionWait = null;
   let nextAt = 0;
   let recordingHotkey = null;
   let undoStack = [];
@@ -214,6 +216,7 @@
     $("sessionStatus").className = `session-status ${sessionRunning ? "running" : "stopped"}`;
     $("startBtn").disabled = sessionRunning;
     $("stopBtn").disabled = !sessionRunning;
+    $("restartBtn").disabled = !renderedMessages().length;
     $("sessionProgress").style.width = `${messages.length ? Math.min(100, sessionMessage / messages.length * 100) : 0}%`;
     $("sessionPosition").textContent = sessionRunning
       ? `Cycle ${sessionCycle + 1} · Message ${Math.min(sessionMessage + 1, messages.length)} of ${messages.length}`
@@ -223,9 +226,15 @@
 
   function stopSession(message = "Session stopped") {
     sessionRunning = false;
+    sessionRunId++;
     clearTimeout(sessionTimer);
     clearInterval(countdownTimer);
     sessionTimer = countdownTimer = null;
+    if (cancelSessionWait) {
+      const cancel = cancelSessionWait;
+      cancelSessionWait = null;
+      cancel();
+    }
     updateSessionUI();
     if (message) notify(message);
   }
@@ -240,19 +249,25 @@
     return seconds * 1000;
   }
 
-  function waitForNext(milliseconds) {
+  function waitForNext(milliseconds, runId) {
     return new Promise(resolve => {
-      if (!sessionRunning) return resolve();
+      if (!sessionRunning || runId !== sessionRunId) return resolve();
       clearTimeout(sessionTimer);
       clearInterval(countdownTimer);
       nextAt = Date.now() + milliseconds;
+      let finished = false;
       const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(sessionTimer);
         clearInterval(countdownTimer);
         sessionTimer = countdownTimer = null;
+        if (cancelSessionWait === finish) cancelSessionWait = null;
         resolve();
       };
+      cancelSessionWait = finish;
       const update = () => {
-        if (!sessionRunning) return finish();
+        if (!sessionRunning || runId !== sessionRunId) return finish();
         const left = Math.max(0, nextAt - Date.now());
         $("sessionCountdown").textContent = `Next copy in ${(left / 1000).toFixed(1)}s`;
       };
@@ -262,8 +277,8 @@
     });
   }
 
-  async function sessionStep() {
-    if (!sessionRunning) return;
+  async function sessionStep(runId) {
+    if (!sessionRunning || runId !== sessionRunId) return;
     const messages = renderedMessages();
     if (!messages.length) return stopSession("Add messages before starting");
     if (sessionMessage >= messages.length) {
@@ -271,18 +286,18 @@
       sessionMessage = 0;
       const limit = Math.max(0, Number($("loops").value) || 0);
       if (limit > 0 && sessionCycle >= limit) return stopSession("Session completed");
-      await waitForNext(Math.max(0, Number($("cycleDelay").value) || 0) * 1000);
-      if (sessionRunning) sessionStep();
+      await waitForNext(Math.max(0, Number($("cycleDelay").value) || 0) * 1000, runId);
+      if (sessionRunning && runId === sessionRunId) sessionStep(runId);
       return;
     }
     const index = sessionMessage;
     const copied = await copyText(messages[index], `Copied ${index + 1} of ${messages.length} — paste it yourself`);
-    if (!sessionRunning) return;
+    if (!sessionRunning || runId !== sessionRunId) return;
     if (!copied) return stopSession("Clipboard copy failed; session stopped");
     sessionMessage++;
     updateSessionUI();
-    await waitForNext(getDelay());
-    if (sessionRunning) sessionStep();
+    await waitForNext(getDelay(), runId);
+    if (sessionRunning && runId === sessionRunId) sessionStep(runId);
   }
 
   function startSession() {
@@ -291,9 +306,18 @@
     sessionRunning = true;
     sessionCycle = 0;
     sessionMessage = 0;
+    const runId = ++sessionRunId;
     updateSessionUI();
     notify("Session started — messages are copied for you to paste");
-    sessionStep();
+    sessionStep(runId);
+  }
+
+  function restartSession() {
+    if (!renderedMessages().length) return notify("Add messages before restarting");
+    stopSession("");
+    nextIndex = 0;
+    startSession();
+    notify("Session restarted from the first message");
   }
 
   function normalizeKeyEvent(event) {
@@ -529,6 +553,7 @@
     $("copyNextBtn").addEventListener("click", copyNext);
     $("startBtn").addEventListener("click", startSession);
     $("stopBtn").addEventListener("click", () => stopSession());
+    $("restartBtn").addEventListener("click", restartSession);
     $("clearBtn").addEventListener("click", () => {
       if ($("confirmClear").checked && !confirm("Clear all messages from the editor?")) return;
       stopSession("");

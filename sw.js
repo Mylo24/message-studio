@@ -1,4 +1,4 @@
-const CACHE_NAME = "message-studio-v5";
+const CACHE_NAME = "message-studio-v6";
 const APP_FILES = [
   "./",
   "./index.html",
