@@ -3,6 +3,7 @@ No Discord token, password, or API credentials are used.
 """
 import json
 import re
+import logging
 import threading
 import time
 from collections import deque
@@ -26,6 +27,8 @@ sent_count = 0
 lock = threading.Lock()
 event_lock = threading.Lock()
 pending_events = deque(maxlen=20)
+logging.basicConfig(filename="companion.log", level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+hotkey_error = None
 
 def queue_hotkey_event(event_name):
     with event_lock:
@@ -69,7 +72,7 @@ def normalize_companion_hotkey(value):
     return "+".join([*modifiers, *keys])
 
 def register_global_hotkeys(config=None):
-    global hotkey_handles, current_hotkeys
+    global hotkey_handles, current_hotkeys, hotkey_error
     config = config or DEFAULT_HOTKEYS
     normalized = {name: normalize_companion_hotkey(config.get(name, DEFAULT_HOTKEYS[name])) for name in HOTKEY_ACTIONS}
     if len({v.lower() for v in normalized.values()}) != len(normalized):
@@ -84,8 +87,12 @@ def register_global_hotkeys(config=None):
     except Exception as exc:
         keyboard.unhook_all_hotkeys()
         hotkey_handles = []
+        hotkey_error = str(exc)
+        logging.exception("Global shortcut registration failed")
         raise CompanionError(f"Could not register configured shortcuts: {exc}") from exc
     current_hotkeys = normalized
+    hotkey_error = None
+    logging.info("Registered global shortcuts: %s", normalized)
     return normalized
 
 
@@ -212,7 +219,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(404, {"ok": False, "error": "Not found"})
         try:
             find_discord_window()
-            return self._json(200, {"ok": True, "discord": "detected", "sent": sent_count})
+            return self._json(200, {"ok": True, "discord": "detected", "sent": sent_count, "hotkeys": current_hotkeys, "hotkey_error": hotkey_error})
         except Exception as exc:
             return self._json(503, {"ok": False, "error": str(exc)})
 
@@ -254,6 +261,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(500, {"ok": False, "error": f"Send failed: {exc}"})
 
 if __name__ == "__main__":
+    try:
+        register_global_hotkeys(DEFAULT_HOTKEYS)
+    except Exception:
+        logging.exception("Startup shortcut registration failed; waiting for browser settings")
     print(f"Message Studio Companion listening on http://{HOST}:{PORT}")
     print("Open Discord, select the destination channel, and keep this window running.")
     print("Close this window to disconnect the companion.")

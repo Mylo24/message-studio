@@ -344,6 +344,7 @@
   // The companion registers them globally, so they work while Discord is focused.
   let companionEventPoll = null;
   let lastHotkeySync = 0;
+  let lastHotkeySyncErrorAt = 0;
   async function syncCompanionHotkeys(force = false) {
     const now = Date.now();
     if (!force && now - lastHotkeySync < 1800) return;
@@ -363,8 +364,12 @@
         const result = await response.json().catch(() => ({}));
         throw new Error(result.error || `Hotkey sync failed (${response.status})`);
       }
-    } catch (_) {
-      // Companion may not be running yet. Polling retries the sync automatically.
+    } catch (error) {
+      // Do not fail silently: the companion may be offline or Windows may reject the hook.
+      if (Date.now() - lastHotkeySyncErrorAt > 8000) {
+        lastHotkeySyncErrorAt = Date.now();
+        notify(`Global shortcut sync failed: ${error.message || "Companion unavailable"}`);
+      }
     }
   }
 
