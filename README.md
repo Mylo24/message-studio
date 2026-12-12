@@ -50,5 +50,3 @@ Messages and settings are stored in browser local storage on that device. They a
 - The service worker cache was versioned and app-shell requests revalidate against the deployed site.
 
 Storage remains local to the browser/device and website origin. It does not sync automatically between devices. Clearing browser site data can erase local drafts. Export a backup before clearing site data or changing browsers.
-
-Update
