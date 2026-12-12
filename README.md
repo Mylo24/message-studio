@@ -1,52 +1,23 @@
-# Message Studio
+# Message Studio Desktop Companion
 
-A responsive, installable web app for preparing and copying messages. It works in modern desktop and mobile browsers.
+This package includes the Message Studio website files and a Windows companion
+that sends through the already-open Discord desktop UI. It does not use a bot
+token, user token, or account password.
 
-## What it does
-- Write multiple messages and copy them individually or all together.
-- Use `{n}` as an incrementing number placeholder.
-- Configure loop and delay values as a personal pacing reference.
-- Save settings in the current browser, export them as JSON, and import them on another device.
-- Install as a PWA on supported devices and use the cached app offline after the first visit.
+## Windows launch (no terminal window)
 
-## Important limitation
-This is a message-preparation tool. It does **not** log into Discord, send messages, automate clicks, or run global hotkeys. Browser shortcuts work only while the page is open and focused. On iPhone and Android, use the copy buttons and paste into Discord.
+1. Install Python 3 for Windows once: https://www.python.org/downloads/windows/
+2. Extract `companion/` to a normal folder.
+3. Double-click `companion/open_message_studio.vbs`.
+4. The launcher quietly installs dependencies, starts the companion with
+   `pythonw` (no console), and opens Message Studio in an Edge/Chrome app window
+   when available.
+5. Open Discord and manually select the destination text channel. Then use Start.
 
-## Run locally
-You can open `index.html` for basic use. For install/offline support, serve the folder over HTTPS or localhost.
+The companion listens only on `127.0.0.1:8765` and accepts requests only from
+`https://message-studio-one.vercel.app`. It enforces a 2-second minimum interval
+and a 500-message per-session limit. Use only in channels where you are allowed
+to post; do not use it for unsolicited bulk messages, harassment, or spam.
 
-## Publish it as a website
-Upload the contents of this folder to a static host such as GitHub Pages, Netlify, or Vercel. No backend or paid service is required for the basic version. PWA installation requires HTTPS (hosting providers supply this) or localhost.
-
-### Vercel
-1. Put these files in a GitHub repository.
-2. In Vercel, import the repository.
-3. Choose the **Other** framework preset.
-4. Leave Build Command and Output Directory empty (or set Output Directory to `.`).
-5. Deploy.
-
-### GitHub Pages
-1. Create a repository and upload all files.
-2. Open Settings → Pages.
-3. Select Deploy from a branch, choose `main` and `/ (root)`.
-4. Save and wait for the site URL.
-
-## Install
-- **Windows / macOS / Linux:** open the website in a supported browser (Chrome or Edge recommended), then use the browser's Install app option or the app's Install button when shown.
-- **iPhone / iPad:** open the website in Safari, tap Share, then Add to Home Screen.
-- **Android:** open the website in Chrome and choose Install app / Add to Home screen.
-
-## Data and privacy
-Messages and settings are stored in browser local storage on that device. They are not uploaded to a server. Use Export settings to move your setup to another device. Clearing browser site data can erase locally stored settings.
-
-
-## Reliability update
-
-- Message drafts and settings save synchronously to this browser's local storage as you type or change options.
-- The message draft is restored on startup and is no longer overwritten by an older asynchronous database write.
-- Export creates a downloadable JSON backup; import accepts both the current backup format and older flat settings files.
-- Hotkey recording listens in the capture phase, supports Escape to cancel, and avoids firing shortcuts while typing in editable fields.
-- Added editor undo/redo, spacing cleanup, blank-line removal, and duplicate-line removal.
-- The service worker cache was versioned and app-shell requests revalidate against the deployed site.
-
-Storage remains local to the browser/device and website origin. It does not sync automatically between devices. Clearing browser site data can erase local drafts. Export a backup before clearing site data or changing browsers.
+If the app window opens before the companion is ready, wait a few seconds and
+refresh. If local-network access is blocked, allow it for the Message Studio site.

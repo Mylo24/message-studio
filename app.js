@@ -5,6 +5,8 @@
   const STORAGE_KEY = "messageStudioSettings";
   const MESSAGE_KEY = "messageStudioMessages";
   const STORAGE_VERSION = 2;
+  const COMPANION_URL = "http://127.0.0.1:8765";
+  const MAX_MESSAGES_PER_RUN = 500;
   const fields = [
     "messageInput", "oneMessage", "loops", "lineDelay", "cycleDelay",
     "startNumber", "numberStep", "randomDelay", "randomMin", "randomMax",
@@ -35,6 +37,7 @@
   let redoStack = [];
   let lastEditorValue = "";
   let saveTimer = null;
+  let sentThisRun = 0;
 
   function notify(message) {
     const toast = $("toast");
@@ -246,7 +249,7 @@
       const max = Math.max(min, Number($("randomMax").value) || min);
       seconds = min + Math.random() * (max - min);
     }
-    return seconds * 1000;
+    return Math.max(2, seconds) * 1000;
   }
 
   function waitForNext(milliseconds, runId) {
@@ -269,7 +272,7 @@
       const update = () => {
         if (!sessionRunning || runId !== sessionRunId) return finish();
         const left = Math.max(0, nextAt - Date.now());
-        $("sessionCountdown").textContent = `Next copy in ${(left / 1000).toFixed(1)}s`;
+        $("sessionCountdown").textContent = `Next send in ${(left / 1000).toFixed(1)}s`;
       };
       update();
       countdownTimer = setInterval(update, 100);
@@ -291,9 +294,21 @@
       return;
     }
     const index = sessionMessage;
-    const copied = await copyText(messages[index], `Copied ${index + 1} of ${messages.length} — paste it yourself`);
+    if (sentThisRun >= MAX_MESSAGES_PER_RUN) return stopSession(`Safety limit reached (${MAX_MESSAGES_PER_RUN} messages)`);
+    try {
+      const response = await fetch(`${COMPANION_URL}/send`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ message: messages[index] })
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) throw new Error(result.error || `Local companion error (${response.status})`);
+    } catch (error) {
+      if (sessionRunning && runId === sessionRunId) stopSession(`Send failed: ${error.message}`);
+      return;
+    }
     if (!sessionRunning || runId !== sessionRunId) return;
-    if (!copied) return stopSession("Clipboard copy failed; session stopped");
+    sentThisRun++;
     sessionMessage++;
     updateSessionUI();
     await waitForNext(getDelay(), runId);
@@ -304,12 +319,16 @@
     if (sessionRunning) return;
     if (!renderedMessages().length) return notify("Add messages before starting");
     sessionRunning = true;
+    sentThisRun = 0;
     sessionCycle = 0;
     sessionMessage = 0;
     const runId = ++sessionRunId;
     updateSessionUI();
-    notify("Session started — messages are copied for you to paste");
-    sessionStep(runId);
+    fetch(`${COMPANION_URL}/health`).then(r => { if (!r.ok) throw new Error(); return r.json(); }).then(() => {
+      if (sessionRunning && runId === sessionRunId) { notify("Connected — sending through Discord desktop"); sessionStep(runId); }
+    }).catch(() => {
+      if (sessionRunning && runId === sessionRunId) stopSession("Local companion not running. Start Message Studio Companion on this PC.");
+    });
   }
 
   function restartSession() {
