@@ -570,8 +570,9 @@
       });
     });
 
-    // Capture at document level so recording wins over normal page input.
-    document.addEventListener("keydown", handleKeydown, true);
+    // Listen at the earliest browser event phase. Window capture runs before
+    // document and target handlers, so focused controls cannot consume keys.
+    window.addEventListener("keydown", handleKeydown, { capture: true });
     window.addEventListener("blur", () => finishRecording(true));
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") saveSettings(false);
