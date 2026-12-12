@@ -12,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import psutil
 import pyautogui
 import pyperclip
+import win32api
 import win32con
 import win32gui
 import win32process
@@ -120,25 +121,46 @@ def find_discord_window():
     return matches[0][1]
 
 def activate_window(hwnd):
-    """Ask Windows to foreground Discord, temporarily attaching input queues."""
-    current = win32gui.GetForegroundWindow()
-    current_thread = win32process.GetWindowThreadProcessId(current)[0] if current else 0
-    target_thread = win32process.GetWindowThreadProcessId(hwnd)[0]
+    """Activate a target window from this worker thread despite Windows focus rules."""
+    if not hwnd or not win32gui.IsWindow(hwnd):
+        return False
+
+    # SetForegroundWindow can be denied when called from a background worker.
+    # Temporarily attach this thread's input queue to the current foreground
+    # thread, which is the documented Windows workaround for this situation.
+    foreground = win32gui.GetForegroundWindow()
+    current_thread = win32api.GetCurrentThreadId()
+    foreground_thread = (
+        win32process.GetWindowThreadProcessId(foreground)[0] if foreground else 0
+    )
     attached = False
     try:
-        if current_thread and current_thread != target_thread:
-            attached = win32process.AttachThreadInput(current_thread, target_thread, True)
-        win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        if foreground_thread and foreground_thread != current_thread:
+            win32process.AttachThreadInput(current_thread, foreground_thread, True)
+            attached = True
+
+        if win32gui.IsIconic(hwnd):
+            win32gui.ShowWindow(hwnd, win32con.SW_RESTORE)
+        else:
+            win32gui.ShowWindow(hwnd, win32con.SW_SHOW)
+
         win32gui.BringWindowToTop(hwnd)
+        try:
+            win32gui.SetActiveWindow(hwnd)
+        except win32gui.error:
+            pass
         win32gui.SetForegroundWindow(hwnd)
-        time.sleep(0.35)
+        time.sleep(0.25)
         return win32gui.GetForegroundWindow() == hwnd
+    except Exception:
+        logging.exception("Could not activate window hwnd=%s", hwnd)
+        return False
     finally:
         if attached:
             try:
-                win32process.AttachThreadInput(current_thread, target_thread, False)
+                win32process.AttachThreadInput(current_thread, foreground_thread, False)
             except Exception:
-                pass
+                logging.exception("Could not detach Windows input queues")
 
 def send_to_discord(message):
     global last_send, sent_count
@@ -176,10 +198,11 @@ def send_to_discord(message):
             try:
                 if was_minimized:
                     win32gui.ShowWindow(hwnd, win32con.SW_MINIMIZE)
-                elif previous and previous != hwnd and win32gui.IsWindow(previous):
-                    win32gui.SetForegroundWindow(previous)
-            except win32gui.error:
-                pass
+                if previous and previous != hwnd and win32gui.IsWindow(previous):
+                    # Return focus to the browser/other app the user was using.
+                    activate_window(previous)
+            except Exception:
+                logging.exception("Could not restore the previously active window")
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_args):
@@ -266,6 +289,6 @@ if __name__ == "__main__":
     except Exception:
         logging.exception("Startup shortcut registration failed; waiting for browser settings")
     print(f"Message Studio Companion listening on http://{HOST}:{PORT}")
-    print("Open Discord, select the destination channel, and keep this window running.")
+    print("Keep the desired Discord channel open. Discord may briefly foreground during each send; focus is then restored.")
     print("Close this window to disconnect the companion.")
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
