@@ -8,7 +8,6 @@
   const COMPANION_URL = "http://127.0.0.1:8765";
   const MAX_MESSAGES_PER_RUN = 500;
   const COMPANION_STATUS_TIMEOUT = 5000;
-  const EXPECTED_COMPANION_VERSION = "2026.12.12.4";
   const fields = [
     "messageInput", "oneMessage", "loops", "lineDelay", "cycleDelay",
     "startNumber", "numberStep", "randomDelay", "randomMin", "randomMax",
@@ -335,6 +334,51 @@
     if (sessionRunning && runId === sessionRunId) sessionStep(runId);
   }
 
+  async function checkCompanionStatus(signal) {
+    // Current companion versions expose /status. Older, previously working
+    // companions expose /events and /health instead; reuse them rather than
+    // forcing a destructive restart of a valid listener on port 8765.
+    const statusResponse = await fetch(`${COMPANION_URL}/status`, {
+      cache: "no-store",
+      signal
+    });
+    const status = await statusResponse.json().catch(() => ({}));
+
+    if (statusResponse.ok && status.ok && status.service === "message-studio-companion") {
+      return {
+        ...status,
+        discordDetected: status.discordDetected !== false,
+        version: status.version || "compatible"
+      };
+    }
+
+    if (statusResponse.status !== 404) {
+      throw new Error(status.error || `Companion status check failed (${statusResponse.status})`);
+    }
+
+    // Legacy companion signature: /events returns {ok:true, events:[...]};
+    // /health confirms that Discord is open and discoverable.
+    const eventsResponse = await fetch(`${COMPANION_URL}/events`, {
+      cache: "no-store",
+      signal
+    });
+    const events = await eventsResponse.json().catch(() => ({}));
+    if (!eventsResponse.ok || events.ok !== true || !Array.isArray(events.events)) {
+      throw new Error("The service on port 8765 is not a recognized Message Studio companion. Restart it with open_message_studio.vbs.");
+    }
+
+    const healthResponse = await fetch(`${COMPANION_URL}/health`, {
+      cache: "no-store",
+      signal
+    });
+    const health = await healthResponse.json().catch(() => ({}));
+    if (!healthResponse.ok || health.ok !== true || health.discord !== "detected") {
+      throw new Error(health.error || "Open Discord and the channel you want to use before starting.");
+    }
+
+    return { ok: true, version: "legacy", discordDetected: true };
+  }
+
   function startSession() {
     if (sessionRunning) return;
     if (!renderedMessages().length) return notify("Add messages before starting");
@@ -346,18 +390,8 @@
     updateSessionUI();
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), COMPANION_STATUS_TIMEOUT);
-    fetch(`${COMPANION_URL}/status`, { cache: "no-store", signal: controller.signal })
-      .then(async response => {
-        const status = await response.json().catch(() => ({}));
-        if (!response.ok || !status.ok) {
-          throw new Error(status.error || `Companion status check failed (${response.status})`);
-        }
-        if (status.version !== EXPECTED_COMPANION_VERSION) {
-          throw new Error(
-            `Outdated Windows companion detected (${status.version || "unknown"}). ` +
-            "Close the old companion and reopen Message Studio with the updated open_message_studio.vbs launcher."
-          );
-        }
+    checkCompanionStatus(controller.signal)
+      .then(status => {
         if (!status.discordDetected) {
           throw new Error(status.discordError || "Open Discord and the channel you want to use before starting.");
         }

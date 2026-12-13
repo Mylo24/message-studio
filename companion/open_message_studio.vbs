@@ -2,7 +2,7 @@ Option Explicit
 
 Dim fso, shell, here, serverPath, requirementsPath, cleanupPath
 Dim appUrl, installCmd, serverCmd, browserCmd, logPath, installLog, cleanupCmd
-Dim ready, attempt, request, rc, commandLine, lastError, lastResponse, lastStatus
+Dim ready, attempt, request, rc, lastError, lastResponse, lastStatus, existingMode
 
 Set fso = CreateObject("Scripting.FileSystemObject")
 Set shell = CreateObject("WScript.Shell")
@@ -24,36 +24,102 @@ Sub LogLine(message)
   On Error GoTo 0
 End Sub
 
+Function TryGet(url, ByRef httpStatus, ByRef responseBody)
+  On Error Resume Next
+  Err.Clear
+  Set request = CreateObject("WinHttp.WinHttpRequest.5.1")
+  request.SetTimeouts 500, 500, 1000, 1000
+  request.Open "GET", url, False
+  request.Send
+  If Err.Number = 0 Then
+    httpStatus = CLng(request.Status)
+    responseBody = CStr(request.ResponseText)
+    TryGet = True
+  Else
+    httpStatus = 0
+    responseBody = Err.Description
+    TryGet = False
+  End If
+  Err.Clear
+  On Error GoTo 0
+End Function
+
+Function ExistingCompanionMode()
+  Dim statusCode, body, ok
+  ExistingCompanionMode = ""
+
+  ok = TryGet("http://127.0.0.1:8765/status", statusCode, body)
+  If ok And statusCode = 200 Then
+    If InStr(1, body, "message-studio-companion", vbTextCompare) > 0 Then
+      ExistingCompanionMode = "current"
+      Exit Function
+    End If
+  End If
+
+  ' The older, user-confirmed working companion has /events and /health,
+  ' but deliberately does not have /status. Reuse it instead of trying to
+  ' kill a valid server process from a previously extracted folder.
+  ok = TryGet("http://127.0.0.1:8765/events", statusCode, body)
+  If ok And statusCode = 200 Then
+    If InStr(1, body, """ok""", vbTextCompare) > 0 And _
+       InStr(1, body, """events""", vbTextCompare) > 0 Then
+      ExistingCompanionMode = "legacy"
+      Exit Function
+    End If
+  End If
+End Function
+
+Sub OpenMessageStudio()
+  browserCmd = "cmd /c start """" msedge --app=" & appUrl & _
+               " || start """" chrome --app=" & appUrl & _
+               " || start """" " & appUrl
+  shell.Run browserCmd, 0, False
+  LogLine "Opened Message Studio in browser app window."
+End Sub
+
 LogLine "Launcher started from " & here
 
-If Not fso.FileExists(serverPath) Or Not fso.FileExists(requirementsPath) Or Not fso.FileExists(cleanupPath) Then
+If Not fso.FileExists(serverPath) Or Not fso.FileExists(requirementsPath) Then
   LogLine "Missing server.py or requirements.txt"
   MsgBox "The Message Studio companion files are incomplete." & vbCrLf & _
-         "Expected server.py, requirements.txt, and stop_existing_companion.ps1 in:" & vbCrLf & here, _
+         "Expected server.py and requirements.txt in:" & vbCrLf & here, _
          vbCritical, "Message Studio"
   WScript.Quit 1
 End If
 
-' Stop whichever Message Studio companion owns port 8765, even if it was
-' launched from a previous extracted folder. The helper refuses to stop any
-' process that is not a Python companion/server.py process.
+' Reuse a known Message Studio listener before attempting cleanup. This avoids
+' killing a companion that is already valid but was extracted in another folder.
+existingMode = ExistingCompanionMode()
+If existingMode <> "" Then
+  LogLine "Reusing existing " & existingMode & " Message Studio companion on port 8765."
+  OpenMessageStudio
+  WScript.Quit 0
+End If
+
+If Not fso.FileExists(cleanupPath) Then
+  LogLine "No recognized companion on port 8765 and cleanup helper is missing."
+  MsgBox "Message Studio cannot identify the program using port 8765." & vbCrLf & _
+         "Restore stop_existing_companion.ps1 to this companion folder, then try again.", _
+         vbCritical, "Message Studio"
+  WScript.Quit 1
+End If
+
 cleanupCmd = "powershell.exe -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File " & _
              Chr(34) & cleanupPath & Chr(34)
-LogLine "Checking and clearing any stale Message Studio listener on port 8765"
+LogLine "No compatible companion found; running safe stale-process cleanup."
 rc = shell.Run(cleanupCmd, 0, True)
 If rc <> 0 Then
   LogLine "Stale companion cleanup failed with exit code " & rc
-  MsgBox "Message Studio couldn't safely clear the old companion on port 8765." & vbCrLf & vbCrLf & _
-         "See launcher.log in this folder. No unrelated process was stopped.", _
+  MsgBox "Message Studio found an unknown process using port 8765 and refused to stop it." & vbCrLf & vbCrLf & _
+         "No unrelated process was terminated. See launcher.log for details in:" & vbCrLf & here, _
          vbCritical, "Message Studio"
   WScript.Quit 1
 End If
-WScript.Sleep 500
 
-' Install only the dependencies the current companion actually imports.
+' Install dependencies only when a new companion process is required.
 installCmd = "cmd /c py -3 -m pip install --disable-pip-version-check --quiet -r " & _
              Chr(34) & requirementsPath & Chr(34) & " > " & Chr(34) & installLog & Chr(34) & " 2>&1"
-LogLine "Installing companion dependencies"
+LogLine "Installing companion dependencies."
 rc = shell.Run(installCmd, 0, True)
 If rc <> 0 Then
   LogLine "Dependency installation failed with exit code " & rc
@@ -62,59 +128,37 @@ If rc <> 0 Then
   WScript.Quit 1
 End If
 
-' This is the same hidden pyw launch style from the ZIP the user confirmed worked.
 serverCmd = "cmd /c start """" /b pyw -3 " & Chr(34) & serverPath & Chr(34)
-LogLine "Launching companion with the known-good pyw command"
+LogLine "Launching companion with pyw."
 shell.Run serverCmd, 0, False
 
-' Poll for up to 30 seconds. The earlier launcher only waited about six seconds,
-' which can be too short on a cold Python start or a slower PC.
 ready = False
 lastError = "No response from local companion yet."
 lastResponse = ""
 lastStatus = ""
 For attempt = 1 To 60
-  On Error Resume Next
-  Set request = CreateObject("WinHttp.WinHttpRequest.5.1")
-  request.SetTimeouts 300, 300, 500, 500
-  request.Open "GET", "http://127.0.0.1:8765/status", False
-  request.Send
-  If Err.Number = 0 Then
-    lastStatus = CStr(request.Status)
-    lastResponse = CStr(request.ResponseText)
-    If request.Status = 200 And InStr(1, lastResponse, "2026.12.12.4", vbTextCompare) > 0 Then
+  If TryGet("http://127.0.0.1:8765/status", lastStatus, lastResponse) Then
+    If lastStatus = 200 And InStr(1, lastResponse, "message-studio-companion", vbTextCompare) > 0 Then
       ready = True
-    ElseIf request.Status = 200 Then
-      lastError = "A different companion version is answering on port 8765."
+      Exit For
     Else
-      If lastStatus = "404" Then
-        lastError = "An older companion still owns port 8765 and does not provide /status."
-      Else
-        lastError = "HTTP " & lastStatus & " from local companion."
-      End If
+      lastError = "HTTP " & lastStatus & " from local companion. " & lastResponse
     End If
   Else
-    lastError = Err.Description
+    lastError = lastResponse
   End If
-  Err.Clear
-  On Error GoTo 0
-  If ready Then Exit For
   WScript.Sleep 500
 Next
 
 If Not ready Then
-  LogLine "Startup verification failed. status=" & lastStatus & " error=" & lastError & " body=" & lastResponse
-  MsgBox "Message Studio couldn't confirm that the updated companion started." & vbCrLf & vbCrLf & _
+  LogLine "Startup verification failed. status=" & lastStatus & " error=" & lastError
+  MsgBox "Message Studio couldn't confirm that its companion started." & vbCrLf & vbCrLf & _
          "Last check: " & lastError & vbCrLf & _
-         "See companion.log, launcher.log, and install.log in:" & vbCrLf & here, _
+         "See companion.log, launcher.log and install.log in:" & vbCrLf & here, _
          vbCritical, "Message Studio"
   WScript.Quit 1
 End If
 
-LogLine "Companion ready after " & attempt & " checks. Opening Message Studio."
-
-browserCmd = "cmd /c start """" msedge --app=" & appUrl & _
-             " || start """" chrome --app=" & appUrl & _
-             " || start """" " & appUrl
-shell.Run browserCmd, 0, False
-LogLine "Launcher completed"
+LogLine "New companion ready after " & attempt & " checks."
+OpenMessageStudio
+WScript.Quit 0
