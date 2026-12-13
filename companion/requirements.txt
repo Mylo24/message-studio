@@ -1,4 +1,6 @@
-pyautogui>=0.9.54
-pyperclip>=1.9.0
+pywebview>=6.0,<7
+psutil>=6.0
+PyAutoGUI>=0.9.54
+pyperclip>=1.9
 pywin32>=306
-psutil>=6.0.0
+pyinstaller>=6.11

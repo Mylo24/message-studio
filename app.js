@@ -5,7 +5,7 @@
   const STORAGE_KEY = "messageStudioSettings";
   const MESSAGE_KEY = "messageStudioMessages";
   const STORAGE_VERSION = 2;
-  const COMPANION_URL = "http://127.0.0.1:8765";
+  const COMPANION_URL = "http://127.0.0.1:8766";
   const MAX_MESSAGES_PER_RUN = 500;
   const COMPANION_STATUS_TIMEOUT = 5000;
   const fields = [
@@ -335,62 +335,21 @@
   }
 
   async function checkCompanionStatus(signal) {
-    // Current companion versions expose /status. Older, previously working
-    // companions expose /events and /health instead; reuse them rather than
-    // forcing a destructive restart of a valid listener on port 8765.
-    const statusResponse = await fetch(`${COMPANION_URL}/status`, {
+    const response = await fetch(`${COMPANION_URL}/status`, {
       cache: "no-store",
       signal
     });
-    const status = await statusResponse.json().catch(() => ({}));
+    const status = await response.json().catch(() => ({}));
 
-    if (statusResponse.ok && status.ok && status.service === "message-studio-companion") {
-      return {
-        ...status,
-        discordDetected: status.discordDetected !== false,
-        version: status.version || "compatible"
-      };
+    if (!response.ok || !status.ok || status.service !== "message-studio-companion") {
+      throw new Error(status.error || `Message Studio desktop connection failed (${response.status}). Open the Message Studio desktop app and try again.`);
     }
 
-    if (statusResponse.status !== 404) {
-      throw new Error(status.error || `Companion status check failed (${statusResponse.status})`);
-    }
-
-    // Legacy companions exist in two deployed shapes:
-    // 1) /events + /health (global-hotkey build)
-    // 2) /health + /send only (the earlier working desktop-sender build)
-    // Both send through POST /send. Do not require /events to reuse the
-    // health-only version, and do not mistake a valid 503 health response
-    // (Discord is currently closed) for a dead or unrelated process.
-    const eventsResponse = await fetch(`${COMPANION_URL}/events`, {
-      cache: "no-store",
-      signal
-    });
-    const events = await eventsResponse.json().catch(() => ({}));
-    const hasEventsEndpoint = eventsResponse.ok && events.ok === true && Array.isArray(events.events);
-
-    const healthResponse = await fetch(`${COMPANION_URL}/health`, {
-      cache: "no-store",
-      signal
-    });
-    const health = await healthResponse.json().catch(() => ({}));
-    const healthStatusRecognized = healthResponse.status === 200 || healthResponse.status === 503;
-    const hasHealthSignature = health && typeof health === "object" &&
-      typeof health.ok === "boolean" && (
-        health.discord === "detected" || Number.isFinite(health.sent) ||
-        (typeof health.error === "string" && /discord desktop was not found/i.test(health.error))
-      );
-
-    if (!healthStatusRecognized || !hasHealthSignature) {
-      throw new Error("The service on port 8765 is not a recognized Message Studio companion. Restart it with open_message_studio.vbs.");
-    }
-
-    const discordDetected = healthResponse.status === 200 && health.ok === true && health.discord === "detected";
     return {
-      ok: true,
-      version: hasEventsEndpoint ? "legacy-events" : "legacy-health",
-      discordDetected,
-      discordError: discordDetected ? "" : (health.error || "Open Discord and the channel you want to use before starting.")
+      ...status,
+      discordDetected: status.discordDetected === true,
+      version: status.version || "ready",
+      discordError: status.discordError || "Open Discord and the channel you want to use before starting."
     };
   }
 
