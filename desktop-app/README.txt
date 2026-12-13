@@ -1,35 +1,23 @@
-MESSAGE STUDIO - NATIVE WINDOWS DESKTOP APP BUILD
-=================================================
+MESSAGE STUDIO DESKTOP APP
 
-IMPORTANT: Build the native desktop app from the desktop-app folder, not from
-companion. The companion folder contains the older local helper. Its
-build_windows.bat has been replaced with a redirect to this builder so that
-running the old shortcut does not build the wrong project.
+This app sends messages through an authorized Discord bot using Discord's REST API. Discord does not need to be open or focused.
 
-EASIEST BUILD METHOD
---------------------
-1. Extract this ZIP into the project root (the folder that contains companion).
-2. Double-click BUILD_MESSAGE_STUDIO.bat in the project root.
-   Alternatively, double-click desktop-app\build_windows.bat.
-3. When the build finishes, open desktop-app\dist\Message Studio.exe.
+BUILD
+1. Extract the complete project ZIP.
+2. Run BUILD_MESSAGE_STUDIO.bat from the project root.
+3. Or run this folder's build_windows.bat.
+4. Launch dist\Message Studio.exe.
 
-REQUIREMENTS
-------------
-- Windows 10/11
-- Python 3.10 or newer and the Python Launcher (py.exe)
-- Microsoft Edge WebView2 Runtime
-- Internet connection for dependency installation and loading the hosted site
+FIRST-TIME DISCORD SETUP
+1. Create a bot in the Discord Developer Portal.
+2. Invite it to your server with View Channel and Send Messages permissions for the destination channel.
+3. Copy the destination channel ID.
+4. In Message Studio, open Settings, paste the bot token and channel ID, and click Connect bot.
 
-WHAT THE BUILDER CHECKS
------------------------
-- Confirms that main.py, requirements.txt and assets\message-studio.ico exist.
-- Installs dependencies from requirements.txt.
-- Removes stale PyInstaller build output.
-- Builds a windowed, single-file Message Studio.exe with the app icon.
-- Verifies that the EXE was created before reporting success.
+SECURITY
+The bot token is encrypted with Windows DPAPI and stored in %LOCALAPPDATA%\MessageStudio. It is not written to browser settings, exports, logs, or source files. Do not share or commit the token. If it is exposed, regenerate it in the Developer Portal.
 
-The standalone desktop app uses pywebview/WebView2 to display Message Studio in
-its own titled window and taskbar identity. It is not an Edge browser app
-window. The desktop bridge is hosted by the desktop app on 127.0.0.1:8766.
+The app sends only to the configured channel. It disables automatic mention parsing, enforces at least two seconds between messages, and caps each run at 500 messages. Discord's own rate-limit errors stop the session with an explanation.
 
-This package does not change website files in the GitHub repository.
+LOG
+%LOCALAPPDATA%\MessageStudio\logs\desktop-app.log

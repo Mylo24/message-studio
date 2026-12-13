@@ -7,7 +7,7 @@
   const STORAGE_VERSION = 2;
   const COMPANION_URL = "http://127.0.0.1:8766";
   const MAX_MESSAGES_PER_RUN = 500;
-  const COMPANION_STATUS_TIMEOUT = 5000;
+  const COMPANION_STATUS_TIMEOUT = 8000;
   const fields = [
     "messageInput", "oneMessage", "loops", "lineDelay", "cycleDelay",
     "startNumber", "numberStep", "randomDelay", "randomMin", "randomMax",
@@ -304,7 +304,7 @@
     if (sentThisRun >= MAX_MESSAGES_PER_RUN) return stopSession(`Safety limit reached (${MAX_MESSAGES_PER_RUN} messages)`);
     try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 15000);
+      const timeout = setTimeout(() => controller.abort(), 25000);
       let response;
       try {
         response = await fetch(`${COMPANION_URL}/send`, {
@@ -318,10 +318,21 @@
         clearTimeout(timeout);
       }
       const result = await response.json().catch(() => ({}));
-      if (!response.ok || !result.ok) throw new Error(result.error || `Local companion error (${response.status})`);
+      if (!response.ok || !result.ok) {
+        const error = new Error(result.error || `Local companion error (${response.status})`);
+        error.retryAfter = Number(result.retryAfter) || 0;
+        throw error;
+      }
     } catch (error) {
       if (sessionRunning && runId === sessionRunId) {
-        const reason = error.name === "AbortError" ? "The companion did not respond within 15 seconds." : error.message;
+        if (error.retryAfter > 0) {
+          const pauseMs = Math.ceil(error.retryAfter * 1000) + 500;
+          notify(`Discord rate limit reached. Resuming in ${Math.ceil(pauseMs / 1000)} seconds.`);
+          await waitForNext(pauseMs, runId);
+          if (sessionRunning && runId === sessionRunId) sessionStep(runId);
+          return;
+        }
+        const reason = error.name === "AbortError" ? "The Discord request did not respond within 25 seconds." : error.message;
         stopSession(/^Send failed:/i.test(reason) ? reason : `Send failed: ${reason}`);
       }
       return;
@@ -334,23 +345,106 @@
     if (sessionRunning && runId === sessionRunId) sessionStep(runId);
   }
 
-  async function checkCompanionStatus(signal) {
-    const response = await fetch(`${COMPANION_URL}/status`, {
+  async function companionRequest(path, options = {}) {
+    const response = await fetch(`${COMPANION_URL}${path}`, {
       cache: "no-store",
-      signal
+      ...options
     });
-    const status = await response.json().catch(() => ({}));
-
-    if (!response.ok || !status.ok || status.service !== "message-studio-companion") {
-      throw new Error(status.error || `Message Studio desktop connection failed (${response.status}). Open the Message Studio desktop app and try again.`);
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || result.ok === false) {
+      throw new Error(result.error || `Message Studio desktop connection failed (${response.status}).`);
     }
+    return result;
+  }
 
+  async function checkCompanionStatus(signal) {
+    const status = await companionRequest("/status", { signal });
+    if (status.service !== "message-studio-companion") {
+      throw new Error("The local Message Studio desktop connection returned an unexpected response. Reopen the desktop app.");
+    }
     return {
       ...status,
-      discordDetected: status.discordDetected === true,
-      version: status.version || "ready",
-      discordError: status.discordError || "Open Discord and the channel you want to use before starting."
+      configured: status.configured === true,
+      version: status.version || "ready"
     };
+  }
+
+  function setBotConnectionStatus(message, connected = false, failed = false) {
+    const label = $("botConnectionStatus");
+    const badge = $("botConnectionBadge");
+    if (label) label.textContent = message;
+    if (badge) {
+      badge.textContent = connected ? "Connected" : failed ? "Connection error" : "Not connected";
+      badge.className = `session-status ${connected ? "running" : "stopped"}`;
+    }
+  }
+
+  async function refreshBotConnectionStatus(showToast = false) {
+    try {
+      const status = await checkCompanionStatus();
+      if (status.configured) {
+        const destination = status.channelName ? `#${status.channelName}` : `channel ${status.channelId}`;
+        setBotConnectionStatus(`Connected as ${status.botName || "Discord bot"} · ${destination}. The bot sends independently of Discord's desktop window.`, true);
+        if (showToast) notify("Discord bot connection verified");
+        if (status.channelId) $("channelIdInput").value = status.channelId;
+      } else {
+        const detail = status.configurationError || "No bot is connected. Enter a bot token and channel ID to configure delivery.";
+        setBotConnectionStatus(detail);
+        if (showToast) notify("No Discord bot is connected");
+      }
+      return status;
+    } catch (error) {
+      setBotConnectionStatus(`Desktop connection unavailable: ${error.message}`, false, true);
+      if (showToast) notify(error.message);
+      throw error;
+    }
+  }
+
+  async function saveBotConnection() {
+    const tokenInput = $("botTokenInput");
+    const channelInput = $("channelIdInput");
+    const button = $("saveBotConnectionBtn");
+    const token = tokenInput.value.trim();
+    const channelId = channelInput.value.trim();
+    if (!token) return notify("Enter your Discord bot token");
+    if (!/^\d{17,20}$/.test(channelId)) return notify("Enter a valid Discord channel ID");
+
+    button.disabled = true;
+    button.textContent = "Verifying…";
+    setBotConnectionStatus("Verifying the bot token and checking channel access…");
+    try {
+      const result = await companionRequest("/configure", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ botToken: token, channelId })
+      });
+      tokenInput.value = "";
+      channelInput.value = result.channelId || channelId;
+      setBotConnectionStatus(`Connected as ${result.botName || "Discord bot"} · #${result.channelName || result.channelId}. The token is encrypted on this Windows account.`, true);
+      notify("Discord bot connected successfully");
+    } catch (error) {
+      setBotConnectionStatus(error.message, false, true);
+      notify(error.message);
+    } finally {
+      button.disabled = false;
+      button.textContent = "Connect bot";
+    }
+  }
+
+  async function disconnectBot() {
+    const button = $("disconnectBotBtn");
+    button.disabled = true;
+    try {
+      await companionRequest("/disconnect", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+      $("botTokenInput").value = "";
+      setBotConnectionStatus("Discord bot disconnected. The locally encrypted token was deleted.");
+      notify("Discord bot disconnected");
+    } catch (error) {
+      setBotConnectionStatus(error.message, false, true);
+      notify(error.message);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   function startSession() {
@@ -366,14 +460,16 @@
     const timeout = setTimeout(() => controller.abort(), COMPANION_STATUS_TIMEOUT);
     checkCompanionStatus(controller.signal)
       .then(status => {
-        if (!status.discordDetected) {
-          throw new Error(status.discordError || "Open Discord and the channel you want to use before starting.");
+        if (!status.configured) {
+          throw new Error("Connect a Discord bot in Settings before starting. Discord does not need to be open.");
         }
         return status;
       })
-      .then(status => {
+      .then(async status => {
         if (sessionRunning && runId === sessionRunId) {
-          notify(`Connected to Discord · Companion ${status.version || "ready"}`);
+          await companionRequest("/session-start", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+          if (!sessionRunning || runId !== sessionRunId) return;
+          notify(`Connected as ${status.botName || "Discord bot"} · ${status.channelName || status.channelId}`);
           sessionStep(runId);
         }
       })
@@ -525,6 +621,7 @@
       tab.addEventListener("click", () => {
         document.querySelectorAll(".tab").forEach(item => item.classList.toggle("active", item === tab));
         document.querySelectorAll(".panel").forEach(panel => panel.classList.toggle("active", panel.id === `panel-${tab.dataset.tab}`));
+        if (tab.dataset.tab === "settings") refreshBotConnectionStatus(false).catch(() => {});
       });
     });
 
@@ -567,6 +664,9 @@
     $("blankBtn").addEventListener("click", () => cleanMessages("blank"));
     $("dedupeBtn").addEventListener("click", () => cleanMessages("duplicates"));
     $("exportBtn").addEventListener("click", exportSettings);
+    $("saveBotConnectionBtn").addEventListener("click", saveBotConnection);
+    $("refreshBotConnectionBtn").addEventListener("click", () => refreshBotConnectionStatus(true));
+    $("disconnectBotBtn").addEventListener("click", disconnectBot);
     $("importFile").addEventListener("change", event => importSettings(event.target.files[0]));
     $("resetBtn").addEventListener("click", () => {
       if (!confirm("Reset all settings and messages to their defaults?")) return;
@@ -605,6 +705,8 @@
     restoreSettings();
     lastEditorValue = $("messageInput").value;
     updateHistoryButtons();
+    refreshBotConnectionStatus(false).catch(() => {});
+    setTimeout(() => refreshBotConnectionStatus(false).catch(() => {}), 1400);
 
     if ("serviceWorker" in navigator && location.protocol !== "file:") {
       navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })

@@ -15,3 +15,5 @@
 .sync-label.save-ok{color:var(--good)}
 .sync-label.save-error i{background:#e58c8c}
 @media(max-width:650px){.editor-tools{gap:7px}.editor-tools .button{flex:1 1 auto}}
+
+.integration-card{border:1px solid #414a65;background:linear-gradient(135deg,#22283a,#191e2b);border-radius:13px;padding:18px;margin:0 0 22px}.integration-card .section-heading{margin-bottom:17px}.integration-card .section-heading h3{font:600 16px 'Space Grotesk';margin:0}.integration-card .section-heading p{font-size:12px;color:var(--muted);line-height:1.5;margin:6px 0 0;max-width:650px}.integration-card .settings-grid{margin-bottom:12px}.integration-card .notice{margin:10px 0}.integration-card .toolbar{margin:10px 0 15px}

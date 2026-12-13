@@ -2,65 +2,41 @@
 setlocal EnableExtensions
 cd /d "%~dp0"
 
-rem Direct double-clicks create a log and keep the window open.
-rem The root launcher passes --no-pause and captures the output itself.
-if /I not "%~1"=="--no-pause" (
-  set "LOG_FILE=%~dp0build_windows.log"
-  call "%~f0" --no-pause > "%LOG_FILE%" 2>&1
-  set "BUILD_EXIT=%ERRORLEVEL%"
-  echo.
-  echo ================= MESSAGE STUDIO BUILD LOG =================
-  type "%LOG_FILE%"
-  echo =============================================================
-  if "%BUILD_EXIT%"=="0" (
-    echo.
-    echo BUILD SUCCEEDED. Open: "%~dp0dist\Message Studio.exe"
-  ) else (
-    echo.
-    echo BUILD FAILED with exit code %BUILD_EXIT%.
-    echo Full log: "%LOG_FILE%"
-  )
-  echo.
-  echo Press any key to close this window.
-  pause >nul
-  exit /b %BUILD_EXIT%
-)
+echo ==============================================
+echo Building the native Message Studio desktop app
+echo ==============================================
+echo.
 
 if not exist "main.py" (
   echo ERROR: desktop-app\main.py is missing.
-  exit /b 2
+  goto :failed
 )
 if not exist "requirements.txt" (
   echo ERROR: desktop-app\requirements.txt is missing.
-  exit /b 2
+  goto :failed
 )
 if not exist "assets\message-studio.ico" (
-  echo ERROR: Required icon is missing: "%CD%\assets\message-studio.ico"
-  echo Re-extract the complete project ZIP so desktop-app\assets is included.
-  exit /b 2
+  echo ERROR: Required icon is missing:
+  echo %CD%\assets\message-studio.ico
+  echo Re-extract this ZIP into the project root and try again.
+  goto :failed
 )
 
 where py >nul 2>nul
 if errorlevel 1 (
   echo ERROR: Python Launcher py.exe was not found.
-  echo Install Python 3.10 or newer and enable the Python Launcher.
-  exit /b 2
+  echo Install Python 3.10 or newer with the Python Launcher enabled.
+  goto :failed
 )
 
 echo Checking Python version...
 py -3 -c "import sys; print(sys.version); raise SystemExit(0 if sys.version_info >= (3,10) else 1)"
-if errorlevel 1 (
-  echo ERROR: Python 3.10 or newer is required.
-  exit /b 2
-)
+if errorlevel 1 goto :python_version
 
 echo.
-echo Installing Message Studio desktop dependencies...
+echo Installing desktop dependencies...
 py -3 -m pip install -r requirements.txt
-if errorlevel 1 (
-  echo ERROR: Dependency installation failed.
-  exit /b 3
-)
+if errorlevel 1 goto :failed
 
 echo.
 echo Removing previous build output...
@@ -68,20 +44,32 @@ if exist "build" rmdir /s /q "build"
 if exist "dist" rmdir /s /q "dist"
 if exist "Message Studio.spec" del /q "Message Studio.spec"
 
- echo.
+echo.
 echo Building Message Studio.exe...
-py -3 -m PyInstaller --noconfirm --clean --windowed --onefile --name "Message Studio" --icon "assets\message-studio.ico" --add-data "assets\message-studio.ico;assets" --collect-all webview --hidden-import webview.platforms.edgechromium main.py
-if errorlevel 1 (
-  echo ERROR: PyInstaller failed. See the log above for the exact error.
-  exit /b 4
-)
+py -3 -m PyInstaller --noconfirm --clean --windowed --onefile --name "Message Studio" --icon "assets\message-studio.ico" --add-data "assets\message-studio.ico;assets" --collect-all webview --hidden-import webview.platforms.edgechromium --hidden-import win32crypt main.py
+if errorlevel 1 goto :failed
 
 if not exist "dist\Message Studio.exe" (
-  echo ERROR: PyInstaller finished but dist\Message Studio.exe was not created.
-  exit /b 5
+  echo ERROR: PyInstaller completed but the EXE was not created.
+  goto :failed
 )
 
 echo.
-echo BUILD SUCCESSFUL.
-echo Output: "%CD%\dist\Message Studio.exe"
+echo BUILD SUCCESSFUL
+echo Output:
+echo %CD%\dist\Message Studio.exe
+echo.
+pause
 exit /b 0
+
+:python_version
+echo ERROR: Python 3.10 or newer is required.
+goto :failed
+
+:failed
+echo.
+echo BUILD FAILED. The error above identifies the failing step.
+echo Build folder: %CD%
+echo.
+pause
+exit /b 1
