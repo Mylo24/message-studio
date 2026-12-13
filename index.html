@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#171923">
-  <meta name="description" content="Prepare and copy messages for manual sending in Discord.">
+  <meta name="description" content="Prepare and send messages through the Windows desktop companion.">
   <title>Message Studio</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/keyboard.svg" type="image/svg+xml">
@@ -27,7 +27,7 @@
       <div>
         <p class="eyebrow">YOUR MESSAGES, READY WHEN YOU ARE</p>
         <h1>Message Studio</h1>
-        <p class="subhead">Write, organize, and copy messages for Discord.</p>
+        <p class="subhead">Write and organize messages for the Discord channel open on your Windows PC.</p>
       </div>
       <div class="intro-sticker" aria-hidden="true">
         <img src="assets/keyboard.svg" alt="">
@@ -62,7 +62,7 @@
       </div>
       <div class="session-card">
         <div class="session-top">
-          <div><h3>Message session</h3><p>Start a sequence that copies each message to your clipboard on a timer. Paste each message into your currently selected Discord channel and send it yourself.</p></div>
+          <div><h3>Message session</h3><p>Start a sequence that sends each message through the Windows companion to the channel already open in Discord.</p></div>
           <span class="session-status stopped" id="sessionStatus">Stopped</span>
         </div>
         <div class="session-progress"><div id="sessionProgress"></div></div>
@@ -76,7 +76,7 @@
           <button class="button button-quiet" id="clearBtn" type="button">Clear</button>
         </div>
       </div>
-      <div class="notice" id="copyStatus" role="status" aria-live="polite">Messages are copied to your clipboard only. Paste each one into Discord and press Enter yourself.</div>
+      <div class="notice" id="copyStatus" role="status" aria-live="polite">Messages are sent through the Message Studio desktop companion to the Discord window you have open.</div>
       <div class="preview-heading"><h3>Preview</h3><span id="previewCount">Nothing to preview yet</span></div>
       <div class="preview-list" id="previewList"><div class="empty-state">Your message previews will appear here.</div></div>
     </section>
@@ -103,14 +103,6 @@
 
     <section class="panel" id="panel-settings">
       <div class="section-heading"><div><h2>Settings</h2><p>Customize the editor and move your setup between devices.</p></div></div>
-      <div class="integration-card">
-        <div class="section-heading">
-          <div><h3>Discord workflow</h3><p>No bot, bot token, account token, or Discord credentials are required.</p></div>
-          <span class="session-status stopped">Manual</span>
-        </div>
-        <div class="notice">Start copies each prepared message to your clipboard using the configured timing. Switch to Discord, paste the message into the channel you selected, and press Enter yourself.</div>
-        <p class="fine-print">Message Studio does not sign in to Discord or send messages automatically. Your messages are sent under your own account only when you manually paste and send them in Discord.</p>
-      </div>
       <div class="toggle-row">
         <div><strong>Confirm before clearing</strong><small>Ask before removing all messages from the editor.</small></div>
         <label class="switch"><input type="checkbox" id="confirmClear" checked><span></span></label>
@@ -127,7 +119,7 @@
       <p class="fine-print">Settings are stored locally in this browser. Export them to move them to another device. Cloud sync is not enabled in this version.</p>
     </section>
 
-    <footer><span>Message Studio</span><span>Manual clipboard workflow · Message Studio desktop app</span></footer>
+    <footer><span>Message Studio</span><span>Messages are sent through the local Windows companion.</span></footer>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>

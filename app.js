@@ -5,7 +5,9 @@
   const STORAGE_KEY = "messageStudioSettings";
   const MESSAGE_KEY = "messageStudioMessages";
   const STORAGE_VERSION = 2;
+  const COMPANION_URL = "http://127.0.0.1:8766";
   const MAX_MESSAGES_PER_RUN = 500;
+  const COMPANION_STATUS_TIMEOUT = 5000;
   const fields = [
     "messageInput", "oneMessage", "loops", "lineDelay", "cycleDelay",
     "startNumber", "numberStep", "randomDelay", "randomMin", "randomMax",
@@ -277,7 +279,7 @@
       const update = () => {
         if (!sessionRunning || runId !== sessionRunId) return finish();
         const left = Math.max(0, nextAt - Date.now());
-        $("sessionCountdown").textContent = `Next copy in ${(left / 1000).toFixed(1)}s`;
+        $("sessionCountdown").textContent = `Next send in ${(left / 1000).toFixed(1)}s`;
       };
       update();
       countdownTimer = setInterval(update, 100);
@@ -289,34 +291,66 @@
     if (!sessionRunning || runId !== sessionRunId) return;
     const messages = renderedMessages();
     if (!messages.length) return stopSession("Add messages before starting");
-
     if (sessionMessage >= messages.length) {
       sessionCycle++;
       sessionMessage = 0;
       const limit = Math.max(0, Number($("loops").value) || 0);
-      if (limit > 0 && sessionCycle >= limit) return stopSession("Copy session completed");
+      if (limit > 0 && sessionCycle >= limit) return stopSession("Session completed");
       await waitForNext(Math.max(0, Number($("cycleDelay").value) || 0) * 1000, runId);
       if (sessionRunning && runId === sessionRunId) sessionStep(runId);
       return;
     }
-
-    if (sentThisRun >= MAX_MESSAGES_PER_RUN) {
-      return stopSession(`Safety limit reached (${MAX_MESSAGES_PER_RUN} copied messages)`);
-    }
-
     const index = sessionMessage;
-    const copied = await copyText(
-      messages[index],
-      `Copied ${index + 1} of ${messages.length} — paste it into Discord and send it yourself`
-    );
+    if (sentThisRun >= MAX_MESSAGES_PER_RUN) return stopSession(`Safety limit reached (${MAX_MESSAGES_PER_RUN} messages)`);
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 15000);
+      let response;
+      try {
+        response = await fetch(`${COMPANION_URL}/send`, {
+          method: "POST",
+          cache: "no-store",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: messages[index] }),
+          signal: controller.signal
+        });
+      } finally {
+        clearTimeout(timeout);
+      }
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok || !result.ok) throw new Error(result.error || `Local companion error (${response.status})`);
+    } catch (error) {
+      if (sessionRunning && runId === sessionRunId) {
+        const reason = error.name === "AbortError" ? "The companion did not respond within 15 seconds." : error.message;
+        stopSession(/^Send failed:/i.test(reason) ? reason : `Send failed: ${reason}`);
+      }
+      return;
+    }
     if (!sessionRunning || runId !== sessionRunId) return;
-    if (!copied) return stopSession("Clipboard copy failed; session stopped");
-
     sentThisRun++;
     sessionMessage++;
     updateSessionUI();
     await waitForNext(getDelay(), runId);
     if (sessionRunning && runId === sessionRunId) sessionStep(runId);
+  }
+
+  async function checkCompanionStatus(signal) {
+    const response = await fetch(`${COMPANION_URL}/status`, {
+      cache: "no-store",
+      signal
+    });
+    const status = await response.json().catch(() => ({}));
+
+    if (!response.ok || !status.ok || status.service !== "message-studio-companion") {
+      throw new Error(status.error || `Message Studio desktop connection failed (${response.status}). Open the Message Studio desktop app and try again.`);
+    }
+
+    return {
+      ...status,
+      discordDetected: status.discordDetected === true,
+      version: status.version || "ready",
+      discordError: status.discordError || "Open Discord and the channel you want to use before starting."
+    };
   }
 
   function startSession() {
@@ -328,8 +362,30 @@
     sessionMessage = 0;
     const runId = ++sessionRunId;
     updateSessionUI();
-    notify("Copy session started — paste each copied message into Discord and send it yourself");
-    sessionStep(runId);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), COMPANION_STATUS_TIMEOUT);
+    checkCompanionStatus(controller.signal)
+      .then(status => {
+        if (!status.discordDetected) {
+          throw new Error(status.discordError || "Open Discord and the channel you want to use before starting.");
+        }
+        return status;
+      })
+      .then(status => {
+        if (sessionRunning && runId === sessionRunId) {
+          notify(`Connected to Discord · Companion ${status.version || "ready"}`);
+          sessionStep(runId);
+        }
+      })
+      .catch(error => {
+        if (sessionRunning && runId === sessionRunId) {
+          const reason = error.name === "AbortError"
+            ? "The local companion did not respond. Restart it with open_message_studio.vbs."
+            : error.message;
+          stopSession(reason);
+        }
+      })
+      .finally(() => clearTimeout(timeout));
   }
 
   function restartSession() {

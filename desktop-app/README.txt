@@ -1,23 +1,35 @@
-MESSAGE STUDIO DESKTOP APP
+MESSAGE STUDIO - NATIVE WINDOWS DESKTOP APP BUILD
+=================================================
 
-This is a native Windows shell for the Message Studio web editor. It does not require a Discord bot, bot token, user token, or Discord login credentials.
+IMPORTANT: Build the native desktop app from the desktop-app folder, not from
+companion. The companion folder contains the older local helper. Its
+build_windows.bat has been replaced with a redirect to this builder so that
+running the old shortcut does not build the wrong project.
 
-DISCORD WORKFLOW
-1. Open Discord and choose the channel yourself.
-2. In Message Studio, click Start.
-3. Each prepared message is copied to your clipboard according to the selected timing.
-4. Switch to Discord, paste the message, and press Enter yourself.
+EASIEST BUILD METHOD
+--------------------
+1. Extract this ZIP into the project root (the folder that contains companion).
+2. Double-click BUILD_MESSAGE_STUDIO.bat in the project root.
+   Alternatively, double-click desktop-app\build_windows.bat.
+3. When the build finishes, open desktop-app\dist\Message Studio.exe.
 
-Message Studio never sends automatically or controls the Discord desktop window. The message appears under your account because you manually send it while signed in.
+REQUIREMENTS
+------------
+- Windows 10/11
+- Python 3.10 or newer and the Python Launcher (py.exe)
+- Microsoft Edge WebView2 Runtime
+- Internet connection for dependency installation and loading the hosted site
 
-BUILD
-1. Extract the complete project ZIP.
-2. Run BUILD_MESSAGE_STUDIO.bat from the project root.
-3. Or run this folder's build_windows.bat.
-4. Launch dist\Message Studio.exe.
+WHAT THE BUILDER CHECKS
+-----------------------
+- Confirms that main.py, requirements.txt and assets\message-studio.ico exist.
+- Installs dependencies from requirements.txt.
+- Removes stale PyInstaller build output.
+- Builds a windowed, single-file Message Studio.exe with the app icon.
+- Verifies that the EXE was created before reporting success.
 
-DRAFT STORAGE
-The WebView profile is stored in %LOCALAPPDATA%\MessageStudio\WebViewProfile.
+The standalone desktop app uses pywebview/WebView2 to display Message Studio in
+its own titled window and taskbar identity. It is not an Edge browser app
+window. The desktop bridge is hosted by the desktop app on 127.0.0.1:8766.
 
-LOG
-%LOCALAPPDATA%\MessageStudio\logs\desktop-app.log
+This package does not change website files in the GitHub repository.
