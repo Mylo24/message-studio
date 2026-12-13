@@ -356,27 +356,42 @@
       throw new Error(status.error || `Companion status check failed (${statusResponse.status})`);
     }
 
-    // Legacy companion signature: /events returns {ok:true, events:[...]};
-    // /health confirms that Discord is open and discoverable.
+    // Legacy companions exist in two deployed shapes:
+    // 1) /events + /health (global-hotkey build)
+    // 2) /health + /send only (the earlier working desktop-sender build)
+    // Both send through POST /send. Do not require /events to reuse the
+    // health-only version, and do not mistake a valid 503 health response
+    // (Discord is currently closed) for a dead or unrelated process.
     const eventsResponse = await fetch(`${COMPANION_URL}/events`, {
       cache: "no-store",
       signal
     });
     const events = await eventsResponse.json().catch(() => ({}));
-    if (!eventsResponse.ok || events.ok !== true || !Array.isArray(events.events)) {
-      throw new Error("The service on port 8765 is not a recognized Message Studio companion. Restart it with open_message_studio.vbs.");
-    }
+    const hasEventsEndpoint = eventsResponse.ok && events.ok === true && Array.isArray(events.events);
 
     const healthResponse = await fetch(`${COMPANION_URL}/health`, {
       cache: "no-store",
       signal
     });
     const health = await healthResponse.json().catch(() => ({}));
-    if (!healthResponse.ok || health.ok !== true || health.discord !== "detected") {
-      throw new Error(health.error || "Open Discord and the channel you want to use before starting.");
+    const healthStatusRecognized = healthResponse.status === 200 || healthResponse.status === 503;
+    const hasHealthSignature = health && typeof health === "object" &&
+      typeof health.ok === "boolean" && (
+        health.discord === "detected" || Number.isFinite(health.sent) ||
+        (typeof health.error === "string" && /discord desktop was not found/i.test(health.error))
+      );
+
+    if (!healthStatusRecognized || !hasHealthSignature) {
+      throw new Error("The service on port 8765 is not a recognized Message Studio companion. Restart it with open_message_studio.vbs.");
     }
 
-    return { ok: true, version: "legacy", discordDetected: true };
+    const discordDetected = healthResponse.status === 200 && health.ok === true && health.discord === "detected";
+    return {
+      ok: true,
+      version: hasEventsEndpoint ? "legacy-events" : "legacy-health",
+      discordDetected,
+      discordError: discordDetected ? "" : (health.error || "Open Discord and the channel you want to use before starting.")
+    };
   }
 
   function startSession() {

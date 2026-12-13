@@ -56,14 +56,26 @@ Function ExistingCompanionMode()
     End If
   End If
 
-  ' The older, user-confirmed working companion has /events and /health,
-  ' but deliberately does not have /status. Reuse it instead of trying to
-  ' kill a valid server process from a previously extracted folder.
+  ' Legacy hotkey build: /events + /health.
   ok = TryGet("http://127.0.0.1:8765/events", statusCode, body)
   If ok And statusCode = 200 Then
     If InStr(1, body, """ok""", vbTextCompare) > 0 And _
        InStr(1, body, """events""", vbTextCompare) > 0 Then
-      ExistingCompanionMode = "legacy"
+      ExistingCompanionMode = "legacy-events"
+      Exit Function
+    End If
+  End If
+
+  ' Earlier working desktop-sender build: /health + /send only.
+  ' /health intentionally returns HTTP 503 when Discord is not open; that
+  ' still proves this is our companion and it must be reused, not killed.
+  ok = TryGet("http://127.0.0.1:8765/health", statusCode, body)
+  If ok And (statusCode = 200 Or statusCode = 503) Then
+    If InStr(1, body, """ok""", vbTextCompare) > 0 And _
+       (InStr(1, body, """discord""", vbTextCompare) > 0 Or _
+        InStr(1, body, """sent""", vbTextCompare) > 0 Or _
+        InStr(1, body, "Discord desktop was not found", vbTextCompare) > 0) Then
+      ExistingCompanionMode = "legacy-health"
       Exit Function
     End If
   End If
