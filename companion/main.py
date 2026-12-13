@@ -12,6 +12,7 @@ import ctypes
 import json
 import logging
 import os
+import socket
 import sys
 import threading
 import time
@@ -22,7 +23,7 @@ from typing import Any
 APP_URL = os.environ.get("MESSAGE_STUDIO_URL", "https://message-studio-one.vercel.app/")
 HOST = "127.0.0.1"
 PORT = 8766
-VERSION = "2026.12.13.1"
+VERSION = "2026.12.13.2"
 ALLOWED_ORIGINS = {"https://message-studio-one.vercel.app"}
 MIN_SEND_INTERVAL = 2.0
 MAX_MESSAGES_PER_RUN = 500
@@ -407,6 +408,63 @@ server_thread: threading.Thread | None = None
 shutdown_lock = threading.Lock()
 shutdown_started = False
 
+# pywebview 6.2.1 (the version installed by this project's build script)
+# does not accept the `single_instance` keyword. Use a native Windows mutex
+# instead, so one desktop window is enforced without passing an unsupported
+# argument into webview.start(). Keep the handle alive for the full app lifetime.
+_SINGLE_INSTANCE_MUTEX: int | None = None
+_SINGLE_INSTANCE_MUTEX_NAME = r"Local\MessageStudio.Desktop.NativeWindow"
+_ERROR_ALREADY_EXISTS = 183
+
+
+def acquire_single_instance() -> bool:
+    """Return False if another Message Studio desktop instance is running."""
+    global _SINGLE_INSTANCE_MUTEX
+
+    if os.name != "nt":
+        # This package targets Windows. Do not prevent local syntax/test imports
+        # on other platforms.
+        return True
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    create_mutex = kernel32.CreateMutexW
+    create_mutex.argtypes = (ctypes.c_void_p, ctypes.c_bool, ctypes.c_wchar_p)
+    create_mutex.restype = ctypes.c_void_p
+    close_handle = kernel32.CloseHandle
+    close_handle.argtypes = (ctypes.c_void_p,)
+    close_handle.restype = ctypes.c_bool
+
+    ctypes.set_last_error(0)
+    handle = create_mutex(None, False, _SINGLE_INSTANCE_MUTEX_NAME)
+    if not handle:
+        error_code = ctypes.get_last_error()
+        raise OSError(error_code, "Could not create the Message Studio single-instance mutex")
+
+    if ctypes.get_last_error() == _ERROR_ALREADY_EXISTS:
+        close_handle(handle)
+        logging.info("An existing Message Studio desktop instance already owns the mutex")
+        return False
+
+    _SINGLE_INSTANCE_MUTEX = int(handle)
+    logging.info("Acquired native single-instance mutex")
+    return True
+
+
+def release_single_instance() -> None:
+    """Release the native mutex after the desktop window closes."""
+    global _SINGLE_INSTANCE_MUTEX
+    handle = _SINGLE_INSTANCE_MUTEX
+    _SINGLE_INSTANCE_MUTEX = None
+    if handle and os.name == "nt":
+        try:
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.CloseHandle.argtypes = (ctypes.c_void_p,)
+            kernel32.CloseHandle.restype = ctypes.c_bool
+            if not kernel32.CloseHandle(ctypes.c_void_p(handle)):
+                logging.warning("CloseHandle failed for single-instance mutex: %s", ctypes.get_last_error())
+        except Exception:
+            logging.exception("Could not release single-instance mutex")
+
 
 def show_fatal_error(message: str) -> None:
     logging.error(message)
@@ -461,6 +519,15 @@ def stop_local_bridge() -> None:
 
 def main() -> int:
     try:
+        if not acquire_single_instance():
+            ctypes.windll.user32.MessageBoxW(
+                0,
+                "Message Studio is already running. Check its existing taskbar window.",
+                APP_TITLE,
+                0x40,
+            )
+            return 0
+
         window = webview.create_window(
             APP_TITLE,
             APP_URL,
@@ -478,7 +545,12 @@ def main() -> int:
         profile_dir = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "MessageStudio" / "WebViewProfile"
         profile_dir.mkdir(parents=True, exist_ok=True)
         icon_path = resource_path("assets/message-studio.ico")
+        if not icon_path.is_file():
+            raise FileNotFoundError(f"Message Studio application icon is missing: {icon_path}")
 
+        # Do not pass single_instance here. pywebview 6.2.1, installed by
+        # requirements.txt, does not accept that keyword. The native mutex
+        # above provides single-instance behavior for this Windows app.
         webview.start(
             func=start_local_bridge,
             gui="edgechromium",
@@ -486,19 +558,23 @@ def main() -> int:
             private_mode=False,
             storage_path=str(profile_dir),
             icon=str(icon_path),
-            single_instance=True,
         )
         return 0
     except Exception as exc:
         logging.exception("Message Studio desktop app failed to start")
-        show_fatal_error(
+        detail = (
             "Message Studio could not open its desktop window.\n\n"
-            f"{exc}\n\nCheck that the Microsoft WebView2 Runtime is installed.\n"
-            f"Log: {LOG_PATH}"
+            f"Error: {exc}\n\n"
         )
+        error_text = str(exc).lower()
+        if any(term in error_text for term in ("webview2", "edgechromium", "browser runtime", "class not registered")):
+            detail += "Check that the Microsoft WebView2 Runtime is installed.\n\n"
+        detail += f"Full details are in: {LOG_PATH}"
+        show_fatal_error(detail)
         return 1
     finally:
         stop_local_bridge()
+        release_single_instance()
 
 if __name__ == "__main__":
     raise SystemExit(main())
