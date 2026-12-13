@@ -46,7 +46,7 @@ if exist "Message Studio.spec" del /q "Message Studio.spec"
 
 echo.
 echo Building Message Studio.exe...
-py -3 -m PyInstaller --noconfirm --clean --windowed --onefile --name "Message Studio" --icon "assets\message-studio.ico" --add-data "assets\message-studio.ico;assets" --collect-all webview --hidden-import webview.platforms.edgechromium --hidden-import win32crypt main.py
+py -3 -m PyInstaller --noconfirm --clean --windowed --onefile --name "Message Studio" --icon "assets\message-studio.ico" --add-data "assets\message-studio.ico;assets" --collect-all webview --hidden-import webview.platforms.edgechromium main.py
 if errorlevel 1 goto :failed
 
 if not exist "dist\Message Studio.exe" (

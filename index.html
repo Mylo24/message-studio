@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#171923">
-  <meta name="description" content="Prepare and send messages through an authorized Discord bot connection.">
+  <meta name="description" content="Prepare and copy messages for manual sending in Discord.">
   <title>Message Studio</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="assets/keyboard.svg" type="image/svg+xml">
@@ -27,7 +27,7 @@
       <div>
         <p class="eyebrow">YOUR MESSAGES, READY WHEN YOU ARE</p>
         <h1>Message Studio</h1>
-        <p class="subhead">Write, organize, and send messages through your connected Discord bot.</p>
+        <p class="subhead">Write, organize, and copy messages for Discord.</p>
       </div>
       <div class="intro-sticker" aria-hidden="true">
         <img src="assets/keyboard.svg" alt="">
@@ -62,7 +62,7 @@
       </div>
       <div class="session-card">
         <div class="session-top">
-          <div><h3>Message session</h3><p>Start a sequence that sends each message through your connected Discord bot. Discord does not need to be open or focused.</p></div>
+          <div><h3>Message session</h3><p>Start a sequence that copies each message to your clipboard on a timer. Paste each message into your currently selected Discord channel and send it yourself.</p></div>
           <span class="session-status stopped" id="sessionStatus">Stopped</span>
         </div>
         <div class="session-progress"><div id="sessionProgress"></div></div>
@@ -76,7 +76,7 @@
           <button class="button button-quiet" id="clearBtn" type="button">Clear</button>
         </div>
       </div>
-      <div class="notice" id="copyStatus" role="status" aria-live="polite">Messages are delivered by your configured Discord bot. You can use other apps while a session runs.</div>
+      <div class="notice" id="copyStatus" role="status" aria-live="polite">Messages are copied to your clipboard only. Paste each one into Discord and press Enter yourself.</div>
       <div class="preview-heading"><h3>Preview</h3><span id="previewCount">Nothing to preview yet</span></div>
       <div class="preview-list" id="previewList"><div class="empty-state">Your message previews will appear here.</div></div>
     </section>
@@ -105,20 +105,11 @@
       <div class="section-heading"><div><h2>Settings</h2><p>Customize the editor and move your setup between devices.</p></div></div>
       <div class="integration-card">
         <div class="section-heading">
-          <div><h3>Discord bot connection</h3><p>Connect a bot that has permission to send messages in your chosen channel. Your bot token is encrypted on this Windows account and is not saved in browser settings.</p></div>
-          <span class="session-status stopped" id="botConnectionBadge">Not connected</span>
+          <div><h3>Discord workflow</h3><p>No bot, bot token, account token, or Discord credentials are required.</p></div>
+          <span class="session-status stopped">Manual</span>
         </div>
-        <div class="settings-grid">
-          <label class="setting"><span>Discord bot token</span><small>Paste the token from your Discord Developer Portal bot settings.</small><input type="password" id="botTokenInput" autocomplete="new-password" spellcheck="false" placeholder="Paste bot token" maxlength="512"></label>
-          <label class="setting"><span>Target channel ID</span><small>The text channel or thread where the bot will send messages.</small><input type="text" id="channelIdInput" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="Example: 123456789012345678" maxlength="20"></label>
-        </div>
-        <div class="toolbar wrap">
-          <button class="button button-primary" id="saveBotConnectionBtn" type="button">Connect bot</button>
-          <button class="button button-secondary" id="refreshBotConnectionBtn" type="button">Check connection</button>
-          <button class="button button-quiet" id="disconnectBotBtn" type="button">Disconnect bot</button>
-        </div>
-        <div class="notice" id="botConnectionStatus" role="status" aria-live="polite">The desktop app must be running to configure a bot. No token is currently stored in this browser.</div>
-        <p class="fine-print">Setup: create a Discord application and bot, invite it to your server with View Channel and Send Messages permissions, then enable Developer Mode in Discord and copy the destination channel ID. Never share your bot token with anyone. If it is exposed, regenerate it immediately.</p>
+        <div class="notice">Start copies each prepared message to your clipboard using the configured timing. Switch to Discord, paste the message into the channel you selected, and press Enter yourself.</div>
+        <p class="fine-print">Message Studio does not sign in to Discord or send messages automatically. Your messages are sent under your own account only when you manually paste and send them in Discord.</p>
       </div>
       <div class="toggle-row">
         <div><strong>Confirm before clearing</strong><small>Ask before removing all messages from the editor.</small></div>
@@ -136,7 +127,7 @@
       <p class="fine-print">Settings are stored locally in this browser. Export them to move them to another device. Cloud sync is not enabled in this version.</p>
     </section>
 
-    <footer><span>Message Studio</span><span>Discord bot delivery · Message Studio desktop app</span></footer>
+    <footer><span>Message Studio</span><span>Manual clipboard workflow · Message Studio desktop app</span></footer>
   </main>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
   <script src="app.js"></script>

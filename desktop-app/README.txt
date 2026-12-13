@@ -1,6 +1,14 @@
 MESSAGE STUDIO DESKTOP APP
 
-This app sends messages through an authorized Discord bot using Discord's REST API. Discord does not need to be open or focused.
+This is a native Windows shell for the Message Studio web editor. It does not require a Discord bot, bot token, user token, or Discord login credentials.
+
+DISCORD WORKFLOW
+1. Open Discord and choose the channel yourself.
+2. In Message Studio, click Start.
+3. Each prepared message is copied to your clipboard according to the selected timing.
+4. Switch to Discord, paste the message, and press Enter yourself.
+
+Message Studio never sends automatically or controls the Discord desktop window. The message appears under your account because you manually send it while signed in.
 
 BUILD
 1. Extract the complete project ZIP.
@@ -8,16 +16,8 @@ BUILD
 3. Or run this folder's build_windows.bat.
 4. Launch dist\Message Studio.exe.
 
-FIRST-TIME DISCORD SETUP
-1. Create a bot in the Discord Developer Portal.
-2. Invite it to your server with View Channel and Send Messages permissions for the destination channel.
-3. Copy the destination channel ID.
-4. In Message Studio, open Settings, paste the bot token and channel ID, and click Connect bot.
-
-SECURITY
-The bot token is encrypted with Windows DPAPI and stored in %LOCALAPPDATA%\MessageStudio. It is not written to browser settings, exports, logs, or source files. Do not share or commit the token. If it is exposed, regenerate it in the Developer Portal.
-
-The app sends only to the configured channel. It disables automatic mention parsing, enforces at least two seconds between messages, and caps each run at 500 messages. Discord's own rate-limit errors stop the session with an explanation.
+DRAFT STORAGE
+The WebView profile is stored in %LOCALAPPDATA%\MessageStudio\WebViewProfile.
 
 LOG
 %LOCALAPPDATA%\MessageStudio\logs\desktop-app.log
