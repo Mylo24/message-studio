@@ -1,7 +1,7 @@
 {
   "name": "Message Studio",
   "short_name": "Message Studio",
-  "description": "Prepare and copy messages across your devices.",
+  "description": "Prepare and organize messages for the Discord channel open on your Windows PC.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
